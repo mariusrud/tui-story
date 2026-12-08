@@ -1,0 +1,23 @@
+[package]
+name = "tui-story"
+version = "0.1.0"
+edition = "2024"
+description = "The shared ratatui toolkit under a set of terminal apps"
+publish = false
+
+[lib]
+name = "tui_story"
+
+[features]
+# The generic test harness: apps take it as a dev-dependency feature.
+testing = ["dep:tempfile"]
+
+[dependencies]
+# One ratatui for every app, re-exported with its crossterm (see src/lib.rs).
+ratatui = { version = "0.29", features = ["unstable-rendered-line-info"] }
+tempfile = { version = "3", optional = true }
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
+
+[dev-dependencies]
+tui-story = { path = ".", features = ["testing"] }
