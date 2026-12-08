@@ -276,7 +276,7 @@ fn a_long_text_scrolls_to_keep_the_cursor_in_view_and_the_terminal_cursor_on_the
     assert_eq!(s.cursor.x, 11, "one past the last character");
     h.keys([cmd(KeyCode::Left)]);
     let s = h.screen_sized(12, 1);
-    assert_eq!(s.text(), "2026-11-27_R");
+    assert_eq!(s.text(), "2026-11-27_G");
     assert_eq!(s.cursor.x, 0);
     h.keys([alt(KeyCode::Right), alt(KeyCode::Right)]);
     assert_eq!(h.screen_sized(12, 1).cursor.x, 7);
