@@ -1,9 +1,12 @@
 //! Keys and the contract as data. [`Universal`] is the executable form of the universal layer of
 //! ADR `2026-12-04_terminal-keymap-contract`: a universal key changes there and here together
 //! (`docs/adr/2026-12-07_the-contract-as-data.md`). An app's action table is a slice of [`Row`]s; a
-//! row is a universal verb, whose keys come from here and can't be rebound, or an app verb on the
-//! letters the ADR reserves ([`RESERVED`]). [`lookup`] reads a key through the table, live keys only;
-//! [`crate::contract`] checks a table against the ADR.
+//! row is a universal verb, whose keys come from here, or an app verb on the letters the ADR reserves
+//! ([`RESERVED`]). The keymap is opinionated defaults: a row that departs from it (another meaning
+//! for a universal key, an unreserved letter, Ctrl) declares an override with a reason
+//! ([`Row::overriding`]); the Shift form of a universal letter the ADR leaves unbound may be that
+//! verb's bigger version with no override ([`Row::bigger_of`]). [`lookup`] reads a key through the table, live keys only;
+//! [`crate::contract`] checks a table against the ADR and lists its overrides.
 
 use std::fmt;
 
@@ -310,22 +313,42 @@ pub struct Row<A: 'static> {
     pub extra: &'static [Key],
     pub label: &'static str,
     pub group: &'static str,
+    /// A declared override's reason: the row's own keys ([`Row::extra`]) may depart from the keymap.
+    pub overrides: Option<&'static str>,
+    /// The universal verb whose bigger version this row is, on its letter's Shift form ([`Row::bigger_of`]).
+    pub bigger_of: Option<Universal>,
 }
 
 impl<A: Copy> Row<A> {
     /// A universal verb: its keys come from [`Universal::keys`].
     pub const fn universal(action: A, verb: Universal, label: &'static str, group: &'static str) -> Row<A> {
-        Row { action, verb: Some(verb), extra: &[], label, group }
+        Row { action, verb: Some(verb), extra: &[], label, group, overrides: None, bigger_of: None }
     }
 
     /// An app's own verb, on keys the ADR reserves for apps (or none: an Enter-menu action).
     pub const fn app(action: A, keys: &'static [Key], label: &'static str, group: &'static str) -> Row<A> {
-        Row { action, verb: None, extra: keys, label, group }
+        Row { action, verb: None, extra: keys, label, group, overrides: None, bigger_of: None }
     }
 
     /// Adds keys of the app's own to a universal row (`Home` beside `g`).
     pub const fn also(self, keys: &'static [Key]) -> Row<A> {
         Row { extra: keys, ..self }
+    }
+
+    /// Declares the row's own keys an override of the keymap, with a one-line reason: they may give a
+    /// universal key another meaning, sit on an unreserved letter or use Ctrl. The contract test lists
+    /// it and fails an empty reason. transcribe's `N`, record again beside `n` for a new one:
+    /// `Row::app(Again, &[Key::ch('N')], "Record again", "Record").overriding("…")`.
+    pub const fn overriding(self, reason: &'static str) -> Row<A> {
+        Row { overrides: Some(reason), ..self }
+    }
+
+    /// Names the universal verb this row is the bigger version of (ADR principle 3, Shift is the
+    /// bigger version of the same verb): its keys may be the Shift form of that verb's letter where
+    /// the ADR leaves the Shift form unbound, with no override. transcribe's `N`, the bigger `n`:
+    /// `Row::app(Again, &[Key::ch('N')], "Record again", "Record").bigger_of(Universal::New)`.
+    pub const fn bigger_of(self, verb: Universal) -> Row<A> {
+        Row { bigger_of: Some(verb), ..self }
     }
 
     /// Every key of the row: the verb's, then its own.

@@ -100,6 +100,19 @@ fn unbound_keys_find_nothing() {
 }
 
 #[test]
+fn an_overrides_key_is_the_apps_verb() {
+    // transcribe: `N` records again (unreserved), and here `c` clears the take (Copy's key).
+    const OVERRIDES: &[Row<Act>] = &[
+        Row::app(Act::Upload, &[Key::ch('N')], "Record again", "Record").overriding("record again, beside n"),
+        Row::app(Act::History, &[Key::ch('c')], "Clear the take", "Record").overriding("no clipboard of items"),
+    ];
+    assert_eq!(lookup(OVERRIDES, ch('N'), |_| true), Some(Act::Upload));
+    assert_eq!(lookup(OVERRIDES, with(KeyCode::Char('N'), KeyModifiers::SHIFT), |_| true), Some(Act::Upload));
+    assert_eq!(lookup(OVERRIDES, ch('c'), |_| true), Some(Act::History));
+    assert_eq!(lookup(OVERRIDES, ch('c'), |a| a != Act::History), None, "an override's key obeys live too");
+}
+
+#[test]
 fn lookup_ignores_keys_whose_action_is_not_live() {
     let not_copy = |a: Act| a != Act::Copy;
     assert_eq!(lookup(TABLE, ch('c'), not_copy), None);
