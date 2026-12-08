@@ -1,0 +1,32 @@
+[package]
+name = "tui-story"
+version = "0.1.2"
+edition = "2024"
+description = "The shared ratatui toolkit under a set of terminal apps"
+publish = false
+
+[lib]
+name = "tui_story"
+
+[features]
+# The optional modules (src/lib.rs), all on by default; `--no-default-features` builds the core alone.
+default = ["keybar", "help", "menu", "dialog", "list"]
+keybar = []
+help = ["list"]
+menu = ["list"]
+dialog = []
+list = []
+# The generic test harness: apps take it as a dev-dependency feature.
+testing = ["dep:tempfile"]
+
+[dependencies]
+# One ratatui for every app, re-exported with its crossterm (see src/lib.rs).
+libc = "0.2"
+ratatui = { version = "0.29", features = ["unstable-rendered-line-info"] }
+tempfile = { version = "3", optional = true }
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
+
+[dev-dependencies]
+# No default features here, so `--no-default-features` tests the core alone.
+tui-story = { path = ".", default-features = false, features = ["testing"] }
