@@ -105,9 +105,33 @@ fn sections_follow_the_tables_groups_in_text_and_on_screen() {
     contract::check(TABLE, &text);
 
     let mut h = Help::with(TABLE, &sections());
-    let s = screen(60, 30, |f| help::draw_with(f, f.area(), &mut h, TABLE, &sections(), |_| true, &Theme::default()));
+    let s = screen(60, 30, |f| {
+        help::draw_with(f, f.area(), &mut h, TABLE, &sections(), |_| true, &Theme::default());
+    });
     assert!(s.find("In the editor").is_some() && s.find("Find in page").is_some(), "{}", s.text());
     h.key(TABLE, ch('G'));
-    let last = screen(60, 6, |f| help::draw_with(f, f.area(), &mut h, TABLE, &sections(), |_| true, &Theme::default()));
+    let last = screen(60, 6, |f| {
+        help::draw_with(f, f.area(), &mut h, TABLE, &sections(), |_| true, &Theme::default());
+    });
     assert!(last.find("yes").is_some(), "the end of the last section scrolls into view:\n{}", last.text());
+}
+
+#[test]
+fn the_panel_is_as_wide_as_its_longest_line_up_to_the_screen_and_returns_its_inside() {
+    let long = "Move the cut page into the highlighted folder, keeping its links and its history";
+    let sections = [help::Section::new("In a dialog").row("Ctrl-Shift-Z, Ctrl-Y · Ctrl-R", long)];
+    let mut h = Help::with(TABLE, &sections);
+    let mut inside = None;
+    let s = screen(160, 40, |f| {
+        inside = Some(help::draw_with(f, f.area(), &mut h, TABLE, &sections, |_| true, &Theme::default()))
+    });
+    assert!(s.find(long).is_some(), "a long line is shown whole when the screen has room:\n{}", s.text());
+    let inside = inside.unwrap();
+    assert!(inside.width < 158, "the panel is no wider than its lines: {inside:?}");
+    assert!(inside.width as usize >= long.len(), "{inside:?}");
+    let mut narrow = None;
+    screen(60, 20, |f| {
+        narrow = Some(help::draw_with(f, f.area(), &mut h, TABLE, &sections, |_| true, &Theme::default()))
+    });
+    assert!(narrow.unwrap().width <= 58, "never wider than the screen");
 }

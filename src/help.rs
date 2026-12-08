@@ -172,10 +172,12 @@ pub fn draw<A: Copy>(
     live: impl Fn(A) -> bool,
     theme: &Theme,
 ) {
-    draw_with(f, area, help, table, &[], live, theme)
+    draw_with(f, area, help, table, &[], live, theme);
 }
 
-/// The default drawing with sections after the table's groups, their keys as the table's are.
+/// The default drawing with sections after the table's groups, their keys as the table's are. The
+/// box is as wide as its longest line, up to the screen; it returns its inside, for an app that
+/// parks the terminal cursor there.
 pub fn draw_with<A: Copy>(
     f: &mut Frame,
     area: Rect,
@@ -184,11 +186,25 @@ pub fn draw_with<A: Copy>(
     sections: &[Section],
     live: impl Fn(A) -> bool,
     theme: &Theme,
-) {
+) -> Rect {
+    const TITLE: &str = "Keys (? or Esc closes)";
     let ls = lines_with(table, sections);
     let w = key_width(&ls);
-    let r = popup(area, 80, area.height.saturating_sub(2).max(3));
-    let inner = frame(f, r, "Keys (? or Esc closes)", theme);
+    let widest = ls
+        .iter()
+        .map(|l| match l {
+            HelpLine::Group(g) => g.width(),
+            HelpLine::Heading(h) => h.width(),
+            HelpLine::Note { label, .. } => 4 + w + label.width(),
+            HelpLine::Action { label, .. } => 4 + w + label.width(),
+            HelpLine::Blank => 0,
+        })
+        .max()
+        .unwrap_or(0)
+        .max(TITLE.width() + 2);
+    let width = u16::try_from(widest + 2).unwrap_or(u16::MAX);
+    let r = popup(area, width, area.height.saturating_sub(2).max(3));
+    let inner = frame(f, r, TITLE, theme);
     let top = help.clamp(inner.height as usize);
     let shown: Vec<Line> = ls
         .into_iter()
@@ -216,4 +232,5 @@ pub fn draw_with<A: Copy>(
         })
         .collect();
     f.render_widget(Paragraph::new(shown), inner);
+    inner
 }
