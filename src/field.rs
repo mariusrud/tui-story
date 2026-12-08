@@ -1,7 +1,8 @@
 //! The one-line text field every input in every app uses, so each moves and deletes the way a Mac
 //! text field does: Option (Alt) by word, Cmd (Super) by line, Shift with any move selects, and the
-//! readline keys do the same in a terminal that doesn't report Cmd. Words follow the Unicode word
-//! rule (UAX #29), which is what macOS text fields use.
+//! readline keys do the same in a terminal that doesn't report Cmd. A word is a run of letters and
+//! digits, as in the Claude Code prompt: `_`, `-`, `.`, `/` and `'` all part words (the author, 2026-12-07,
+//! over the Mac's Unicode rule, which keeps `a_b` and `don't` whole).
 //!
 //! The motions are public functions over a string and a byte position, so a multi-line editor
 //! (atlas) moves by the same rules over its own buffer.
@@ -13,23 +14,36 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-/// Whether a UAX #29 word segment is a word (it holds a letter or digit), not spaces or punctuation.
-fn is_word(seg: &str) -> bool {
-    seg.chars().any(char::is_alphanumeric)
+/// Whether a character (grapheme cluster) belongs to a word: its first char is a letter or digit.
+fn is_word(g: &str) -> bool {
+    g.chars().next().is_some_and(char::is_alphanumeric)
 }
 
-/// Option-→: the end of the word at or after byte `at` in `s`, by the Unicode word rule (UAX #29),
-/// which is where a Mac text field stops. From inside a word it goes to that word's end.
+/// Option-→: the end of the word at or after byte `at` in `s`. From inside a word it goes to that
+/// word's end; from between words, over the gap to the next word's end.
 pub fn word_right(s: &str, at: usize) -> usize {
-    s.split_word_bound_indices()
-        .map(|(i, w)| (i + w.len(), w))
-        .find(|&(end, w)| end > at && is_word(w))
-        .map_or(s.len(), |(end, _)| end)
+    let mut seen = false;
+    for (i, g) in s[at..].grapheme_indices(true) {
+        match (is_word(g), seen) {
+            (true, _) => seen = true,
+            (false, true) => return at + i,
+            (false, false) => {}
+        }
+    }
+    s.len()
 }
 
 /// Option-←: the start of the word at or before byte `at` in `s`, by the same rule as [`word_right`].
 pub fn word_left(s: &str, at: usize) -> usize {
-    s.split_word_bound_indices().rev().find(|&(i, w)| i < at && is_word(w)).map_or(0, |(i, _)| i)
+    let mut seen = false;
+    for (i, g) in s[..at].grapheme_indices(true).rev() {
+        match (is_word(g), seen) {
+            (true, _) => seen = true,
+            (false, true) => return i + g.len(),
+            (false, false) => {}
+        }
+    }
+    0
 }
 
 /// Cmd-←: the start of the line holding byte `at`.
