@@ -36,10 +36,8 @@ impl fmt::Display for Violation {
             Violation::Rebound { key, verb, row } => write!(f, "{key} is {verb:?} in every app, not “{row}”"),
             Violation::BoundTwice { key, rows: [a, b] } => write!(f, "{key} is bound twice: “{a}” and “{b}”"),
             Violation::Unreserved { key, row } => {
-                write!(
-                    f,
-                    "“{row}” is on {key}, which the ADR doesn't reserve for apps (s S u U w e E m M p T H L, digits)"
-                )
+                let letters: Vec<String> = crate::keys::RESERVED.iter().map(char::to_string).collect();
+                write!(f, "“{row}” is on {key}, which the ADR doesn't reserve for apps ({}, digits)", letters.join(" "))
             }
             Violation::Ctrl { key, row } => write!(f, "“{row}” uses {key}: Ctrl is only the ADR's escapes"),
             Violation::NotInHelp { row } => write!(f, "help doesn't list “{row}”"),

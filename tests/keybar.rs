@@ -143,3 +143,12 @@ fn a_narrow_bar_drops_middle_keys_and_keeps_help_last() {
     let cut = s.text().lines().all(|l| !l.contains("somethi ") && !l.trim_end().ends_with("somethin"));
     assert!(cut, "no hint is cut in half: {}", s.text());
 }
+
+#[test]
+fn the_harness_reads_the_keys_off_a_drawn_bar() {
+    let hints = [Hint::raw("enter", "open"), Hint::raw("/", "filter"), Hint::raw("?", "keys")];
+    let s = screen(60, 3, |f| {
+        keybar::draw(f, tui_story::ratatui::layout::Rect::new(0, 2, 60, 1), &hints, &Theme::default())
+    });
+    assert_eq!(s.bar_keys(), ["enter", "/", "?"]);
+}

@@ -5,12 +5,12 @@
 use std::ops::Range;
 
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
-use crate::keys::{Exit, Row, Universal, exit, lookup, normalise};
+use crate::keys::{Exit, Row, Universal, exit, lookup, table_key, verb_of};
 use crate::theme::Theme;
 
 /// What a key did to a list.
@@ -126,12 +126,8 @@ impl List {
             Some(Exit::Close) => return Step::Close,
             None => {}
         }
-        let mut key = normalise(k);
-        key.mods.remove(KeyModifiers::SUPER);
-        // The table's row first (it may add keys to a verb), else the contract's own verb.
-        let verb = table.iter().find(|r| r.verb.is_some() && r.keys().any(|x| x == key)).and_then(|r| r.verb);
         let half = (self.page / 2).max(1);
-        match verb.or_else(|| Universal::of(key)) {
+        match verb_of(table, table_key(k)) {
             Some(Universal::Up) => self.step(false, 1),
             Some(Universal::Down) => self.step(true, 1),
             Some(Universal::HalfUp) => self.step(false, half),

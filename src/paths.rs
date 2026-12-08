@@ -125,6 +125,11 @@ pub fn quote(s: &str) -> String {
     if !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "/._-~+,:@%".contains(c)) {
         return s.into();
     }
+    quote_always(s)
+}
+
+/// A path in single quotes for a shell (and for [`read`]), needed or not.
+pub fn quote_always(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 

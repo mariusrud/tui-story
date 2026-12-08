@@ -229,11 +229,17 @@ impl Field {
             let r = self.selection().unwrap_or(self.at..self.at);
             let alone = self.text.len() == r.len();
             let shown: Vec<String> = paths.iter().map(|p| crate::paths::tilde(p, home)).collect();
-            // Alone in the field, one path shows plain; beside anything else each is quoted, so the
-            // field still reads back as separate paths.
+            // Alone in the field, one path shows plain; beside anything else each is quoted where it
+            // needs it, and always where it isn't on disk yet (the reader can't split plain words it
+            // can't find), so the field still reads back as separate paths.
             let text = match shown.as_slice() {
                 [one] if alone => one.clone(),
-                _ => shown.iter().map(|s| crate::paths::quote(s)).collect::<Vec<_>>().join(" "),
+                _ => paths
+                    .iter()
+                    .zip(&shown)
+                    .map(|(p, s)| if p.exists() { crate::paths::quote(s) } else { crate::paths::quote_always(s) })
+                    .collect::<Vec<_>>()
+                    .join(" "),
             };
             return self.insert(&text, false);
         }

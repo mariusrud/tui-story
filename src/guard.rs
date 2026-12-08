@@ -88,7 +88,11 @@ impl State {
         if self.typing {
             s += &ansi(self.bar());
         }
-        self.tty.write(s.as_bytes())?;
+        if let Err(e) = self.tty.write(s.as_bytes()) {
+            // Half on is worse than off: the shell would be left without echo.
+            let _ = self.tty.raw(false);
+            return Err(e);
+        }
         self.on = true;
         Ok(())
     }
@@ -155,7 +159,9 @@ impl Guard {
     pub fn enter() -> io::Result<(Guard, Tui)> {
         enable_raw_mode()?;
         let options = Options { blinks: user_blinks(), kitty: supports_keyboard_enhancement().unwrap_or(false) };
-        let guard = Guard::with_tty(Stdio, options)?;
+        let guard = Guard::with_tty(Stdio, options).inspect_err(|_| {
+            let _ = disable_raw_mode();
+        })?;
         Ok((guard, Terminal::new(CrosstermBackend::new(stdout()))?))
     }
 

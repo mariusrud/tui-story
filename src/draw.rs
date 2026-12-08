@@ -2,7 +2,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear};
 
 use crate::theme::Theme;
@@ -23,4 +23,30 @@ pub fn frame(f: &mut Frame, r: Rect, title: &str, theme: &Theme) -> Rect {
     let inner = block.inner(r);
     f.render_widget(block, r);
     inner
+}
+
+/// [`frame`], with an overlay's own keys on its bottom border: each key in the theme's key style and
+/// what it does in its dim style.
+pub fn frame_with_keys(f: &mut Frame, r: Rect, title: &str, keys: &[(&str, &str)], theme: &Theme) -> Rect {
+    let inner = frame(f, r, title, theme);
+    let mut spans = vec![Span::raw(" ")];
+    for (i, (k, what)) in keys.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("  ", theme.dim));
+        }
+        spans.push(Span::styled(k.to_string(), theme.key));
+        spans.push(Span::styled(format!(" {what}"), theme.dim));
+    }
+    spans.push(Span::raw(" "));
+    let bottom = Rect { x: r.x + 1, y: r.bottom().saturating_sub(1), width: r.width.saturating_sub(2), height: 1 };
+    if r.height >= 2 {
+        f.render_widget(Line::from(spans), bottom);
+    }
+    inner
+}
+
+/// The width [`frame_with_keys`] needs to show `keys` whole.
+pub fn keys_width(keys: &[(&str, &str)]) -> usize {
+    use unicode_width::UnicodeWidthStr;
+    keys.iter().map(|(k, w)| k.width() + w.width() + 3).sum::<usize>() + 2
 }

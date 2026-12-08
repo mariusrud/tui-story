@@ -58,7 +58,7 @@ impl<A: Copy + PartialEq> Menu<A> {
     pub fn key(&mut self, table: &[Row<A>], k: KeyEvent, live: impl Fn(A) -> bool) -> MenuKey<A> {
         let rows = &self.rows;
         match self.list.key(table, k, |a| live(a) && rows.contains(&Some(a))) {
-            Step::Pick(i) => self.rows[i].map_or(MenuKey::Stay, MenuKey::Chose),
+            Step::Pick(i) => self.rows[i].filter(|&a| live(a)).map_or(MenuKey::Stay, MenuKey::Chose),
             Step::Other(a) => MenuKey::Chose(a),
             Step::Close => MenuKey::Close,
             Step::Quit => MenuKey::Quit,

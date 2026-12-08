@@ -122,6 +122,26 @@ impl Screen {
         self.find(needle).map(|p| self.buf[p].fg)
     }
 
+    /// The keys on the key bar: each bold run on the last row that holds anything, as the default
+    /// [`crate::keybar::draw`] writes keys bold.
+    pub fn bar_keys(&self) -> Vec<String> {
+        let a = self.buf.area;
+        let blank = |y: u16| (a.left()..a.right()).all(|x| self.buf[(x, y)].symbol().trim().is_empty());
+        let Some(y) = (a.top()..a.bottom()).rev().find(|&y| !blank(y)) else { return Vec::new() };
+        let mut keys: Vec<String> = Vec::new();
+        let mut run = String::new();
+        for x in a.left()..a.right() {
+            let c = &self.buf[(x, y)];
+            if c.modifier.contains(ratatui::style::Modifier::BOLD) && !c.symbol().trim().is_empty() {
+                run.push_str(c.symbol());
+            } else if !run.is_empty() {
+                keys.push(std::mem::take(&mut run));
+            }
+        }
+        keys.extend((!run.is_empty()).then_some(run));
+        keys
+    }
+
     /// The background colour of the cell where `needle` first starts.
     pub fn bg_of(&self, needle: &str) -> Option<Color> {
         self.find(needle).map(|p| self.buf[p].bg)

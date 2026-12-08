@@ -126,3 +126,9 @@ fn a_row_may_read_shorter_in_the_menu_than_in_help() {
     assert!(help.contains("Into the folder (follows a symlink)"), "help keeps the long label:\n{help}");
     tui_story::contract::check(LONG, &help);
 }
+
+#[test]
+fn enter_on_a_row_that_isnt_live_does_nothing() {
+    let mut m = the_menu();
+    assert_eq!(m.key(TABLE, key(KeyCode::Enter), |a| a != Act::Into), MenuKey::Stay, "Open isn't live here");
+}

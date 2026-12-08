@@ -55,3 +55,12 @@ fn a_plain_field_keeps_a_pasted_url_as_text() {
     f.paste("file:///tmp/b%20c.txt\n");
     assert_eq!(f.as_str(), "file:///tmp/b%20c.txt");
 }
+
+#[test]
+fn several_pasted_paths_that_dont_exist_yet_stay_apart() {
+    let s = folder("prompt-new");
+    let r = s.root();
+    let mut f = Field::default().for_paths(r);
+    f.paste(&format!("{}/new.txt\n{}/a.txt\n{}/later.txt\n", r.display(), r.display(), r.display()));
+    assert_eq!(f.paths(), [r.join("new.txt"), r.join("a.txt"), r.join("later.txt")]);
+}

@@ -152,3 +152,21 @@ fn the_users_blink_is_read_from_the_terminals_reply() {
         assert_eq!(blinks_from_reply(reply), blinks, "{:?}", String::from_utf8_lossy(reply));
     }
 }
+
+#[test]
+fn entering_that_fails_partway_leaves_raw_mode_off() {
+    use std::sync::{Arc, Mutex};
+    struct Broken(Arc<Mutex<bool>>);
+    impl tui_story::guard::Tty for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<()> {
+            Err(std::io::Error::other("terminal gone"))
+        }
+        fn raw(&mut self, on: bool) -> std::io::Result<()> {
+            *self.0.lock().unwrap() = on;
+            Ok(())
+        }
+    }
+    let raw = Arc::new(Mutex::new(false));
+    assert!(Guard::with_tty(Broken(raw.clone()), kitty()).is_err());
+    assert!(!*raw.lock().unwrap(), "raw mode was turned back off");
+}

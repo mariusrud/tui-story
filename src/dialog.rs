@@ -5,15 +5,15 @@
 //! [`draw_prompt`] are the default drawings.
 
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use crate::draw::{frame, popup};
+use crate::draw::{frame_with_keys, keys_width, popup};
 use crate::field::{Edit, Field};
-use crate::keys::{Exit, Row, exit};
+use crate::keys::{Exit, Key, Row, Universal, exit, table_key, verb_of};
 use crate::theme::Theme;
 
 /// What a key did to a [`Choice`].
@@ -41,14 +41,18 @@ pub struct Choice {
     danger: Option<usize>,
 }
 
-/// Left/right (and `h`/`l`, up/down, `j`/`k`, Tab/Shift-Tab) between buttons: -1, +1 or none.
-fn step(k: KeyEvent) -> Option<isize> {
-    if k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) {
-        return None;
+/// Between buttons: the parent and up verbs (with any keys the table adds to them) and Shift-Tab go
+/// left, into, down and Tab go right. -1, +1 or none.
+fn step<A: Copy>(table: &[Row<A>], k: KeyEvent) -> Option<isize> {
+    let key = table_key(k);
+    match key.code {
+        KeyCode::BackTab if key.mods.is_empty() => return Some(-1),
+        KeyCode::Tab if key.mods.is_empty() => return Some(1),
+        _ => {}
     }
-    match k.code {
-        KeyCode::Left | KeyCode::Up | KeyCode::BackTab | KeyCode::Char('h' | 'k') => Some(-1),
-        KeyCode::Right | KeyCode::Down | KeyCode::Tab | KeyCode::Char('l' | 'j') => Some(1),
+    match verb_of(table, key)? {
+        Universal::Parent | Universal::Up => Some(-1),
+        Universal::Into | Universal::Down => Some(1),
         _ => None,
     }
 }
@@ -92,7 +96,7 @@ impl Choice {
         if k.code == KeyCode::Enter {
             return Reply::Pick(self.sel);
         }
-        match step(k) {
+        match step(table, k) {
             Some(d) => {
                 self.select(self.sel.saturating_add_signed(d));
                 Reply::Stay
@@ -134,7 +138,14 @@ impl Confirm {
         Confirm { choice }
     }
 
+    /// Enter answers the highlighted button; bare `y` answers yes and `n` answers no, whichever is
+    /// highlighted, as a terminal confirm does.
     pub fn key<A: Copy>(&mut self, table: &[Row<A>], k: KeyEvent) -> Answer {
+        match table_key(k) {
+            key if key == Key::ch('y') => return Answer::Yes,
+            key if key == Key::ch('n') => return Answer::No,
+            _ => {}
+        }
         match self.choice.key(table, k) {
             Reply::Pick(1) => Answer::Yes,
             Reply::Pick(_) | Reply::Cancel => Answer::No,
@@ -188,10 +199,26 @@ impl Prompt {
     }
 }
 
+/// A [`Choice`]'s own keys, shown on its border.
+const CHOICE_KEYS: &[(&str, &str)] = &[("←→", "choose"), ("enter", "pick"), ("esc", "cancel")];
+/// A [`Confirm`]'s own keys, shown on its border.
+const CONFIRM_KEYS: &[(&str, &str)] = &[("y", "yes"), ("n", "no"), ("esc", "cancel")];
+/// A [`Prompt`]'s own keys, shown on its border.
+const PROMPT_KEYS: &[(&str, &str)] = &[("enter", "ok"), ("esc", "cancel")];
+
 /// The default drawing of a [`Choice`]: a centred box with the text, then the buttons, the
-/// highlighted one in the theme's selected style and a destructive one in its danger style. Returns
-/// the highlighted button's cell.
+/// highlighted one in the theme's selected style and a destructive one in its danger style, and its
+/// own keys on the border. Returns the highlighted button's cell.
 pub fn draw_choice(f: &mut Frame, area: Rect, c: &Choice, theme: &Theme) -> Position {
+    draw_buttons(f, area, c, CHOICE_KEYS, theme)
+}
+
+/// The default drawing of a [`Confirm`]: a [`Choice`]'s, with `y` and `n` named on the border.
+pub fn draw_confirm(f: &mut Frame, area: Rect, c: &Confirm, theme: &Theme) -> Position {
+    draw_buttons(f, area, &c.choice, CONFIRM_KEYS, theme)
+}
+
+fn draw_buttons(f: &mut Frame, area: Rect, c: &Choice, keys: &[(&str, &str)], theme: &Theme) -> Position {
     let mut row = vec![Span::raw(" ")];
     let (mut x, mut at) = (1, 1);
     for (i, b) in c.buttons.iter().enumerate() {
@@ -206,9 +233,16 @@ pub fn draw_choice(f: &mut Frame, area: Rect, c: &Choice, theme: &Theme) -> Posi
         row.push(Span::raw("  "));
     }
     let row = Line::from(row);
-    let w = c.text.iter().map(|t| t.width() + 2).chain([row.width(), c.title.width() + 4]).max().unwrap_or(20) + 4;
+    let w = c
+        .text
+        .iter()
+        .map(|t| t.width() + 2)
+        .chain([row.width(), c.title.width() + 4, keys_width(keys)])
+        .max()
+        .unwrap_or(20)
+        + 4;
     let r = popup(area, w.max(36) as u16, c.text.len() as u16 + 4);
-    let inner = frame(f, r, &c.title, theme);
+    let inner = frame_with_keys(f, r, &c.title, keys, theme);
     let mut lines: Vec<Line> = c.text.iter().map(|t| Line::styled(format!(" {t}"), theme.text)).collect();
     lines.push(Line::default());
     lines.push(row);
@@ -216,17 +250,12 @@ pub fn draw_choice(f: &mut Frame, area: Rect, c: &Choice, theme: &Theme) -> Posi
     Position::new(inner.x + at as u16, inner.y + c.text.len() as u16 + 1)
 }
 
-/// The default drawing of a [`Confirm`].
-pub fn draw_confirm(f: &mut Frame, area: Rect, c: &Confirm, theme: &Theme) -> Position {
-    draw_choice(f, area, &c.choice, theme)
-}
-
 /// The default drawing of a [`Prompt`]: a box titled with the question, the field scrolled to its
 /// cursor, a selection in the theme's selected style. Returns the caret's cell, for the terminal's
 /// bar cursor.
 pub fn draw_prompt(f: &mut Frame, area: Rect, p: &Prompt, theme: &Theme) -> Position {
     let r = popup(area, 60, 3);
-    let inner = frame(f, r, &p.title, theme);
+    let inner = frame_with_keys(f, r, &p.title, PROMPT_KEYS, theme);
     let v = p.field.view(inner.width.saturating_sub(1) as usize);
     let mut spans = vec![Span::raw(" ")];
     let cols: Vec<&str> = {

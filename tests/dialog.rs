@@ -123,3 +123,51 @@ fn the_default_prompt_drawing_puts_the_cursor_on_the_caret() {
     });
     assert_eq!(s.bg_of("report.pdf"), Some(Color::Cyan));
 }
+
+#[test]
+fn y_answers_yes_and_n_answers_no_on_any_confirm() {
+    assert_eq!(trash().key(TABLE, ch('y')), Answer::Yes, "even a destructive one, as Enter on its yes");
+    assert_eq!(trash().key(TABLE, ch('n')), Answer::No);
+    let mut c = Confirm::new("Save", "Save changes?", "Save");
+    assert_eq!(c.key(TABLE, ch('n')), Answer::No);
+    assert_eq!(c.key(TABLE, ch('Y')), Answer::Stay, "only the bare letters answer");
+}
+
+#[test]
+fn a_tables_extra_keys_for_a_move_verb_move_between_buttons() {
+    use tui_story::keys::Key;
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum A {
+        Quit,
+        Parent,
+    }
+    const T: &[Row<A>] = &[
+        Row::universal(A::Quit, Universal::Quit, "Quit", "App"),
+        Row::universal(A::Parent, Universal::Parent, "Back", "Move").also(&[Key::ch('B')]),
+    ];
+    let mut c = Confirm::new("Save", "Save changes?", "Save");
+    assert_eq!(c.choice.selected(), 1);
+    assert_eq!(c.key(T, ch('B')), Answer::Stay);
+    assert_eq!(c.choice.selected(), 0, "the table's extra Parent key moves left, as h does");
+    assert_eq!(c.key(T, ch('l')), Answer::Stay);
+    assert_eq!(c.choice.selected(), 1);
+}
+
+#[test]
+fn each_dialog_shows_its_own_keys_inside_it() {
+    let t = Theme::default();
+    let s = screen(60, 12, |f| {
+        dialog::draw_confirm(f, f.area(), &trash(), &t);
+    });
+    assert!(s.find("y yes").is_some() && s.find("n no").is_some() && s.find("esc cancel").is_some(), "{}", s.text());
+    let c = Choice::new("Replace", vec!["a.txt is there".into()], &["Skip", "Replace", "Keep both"]);
+    let s = screen(60, 12, |f| {
+        dialog::draw_choice(f, f.area(), &c, &t);
+    });
+    assert!(s.find("enter pick").is_some() && s.find("esc cancel").is_some(), "{}", s.text());
+    let p = Prompt::new("Rename", "report.pdf");
+    let s = screen(70, 12, |f| {
+        dialog::draw_prompt(f, f.area(), &p, &t);
+    });
+    assert!(s.find("enter ok").is_some() && s.find("esc cancel").is_some(), "{}", s.text());
+}

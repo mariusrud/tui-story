@@ -123,6 +123,23 @@ pub fn normalise(k: KeyEvent) -> Key {
     Key { code, mods }
 }
 
+/// A key as a table reads it: [`normalise`]d, then Cmd dropped (Finder's ⌘-letter is the bare letter).
+pub fn table_key(k: KeyEvent) -> Key {
+    let mut key = normalise(k);
+    key.mods.remove(KeyModifiers::SUPER);
+    key
+}
+
+/// The universal verb `key` means in `table`: a row that gives a verb extra keys first, else the
+/// contract's own keys.
+pub fn verb_of<A: Copy>(table: &[Row<A>], key: Key) -> Option<Universal> {
+    table
+        .iter()
+        .find(|r| r.verb.is_some() && r.keys().any(|x| x == key))
+        .and_then(|r| r.verb)
+        .or_else(|| Universal::of(key))
+}
+
 /// The letters the ADR reserves for an app's own verbs (§App layer), digits aside.
 pub const RESERVED: &[char] = &['s', 'S', 'u', 'U', 'w', 'e', 'E', 'm', 'M', 'p', 'T', 'H', 'L'];
 
@@ -378,8 +395,7 @@ pub fn row_of<A: Copy + PartialEq>(table: &[Row<A>], action: A) -> Option<&Row<A
 /// The action `k` is bound to in `table`, if `live` says it applies where you are. Cmd is dropped
 /// first (Finder's ⌘-letter is the bare letter); a Ctrl-Shift key no row binds is read as its Ctrl key.
 pub fn lookup<A: Copy>(table: &[Row<A>], k: KeyEvent, live: impl Fn(A) -> bool) -> Option<A> {
-    let mut key = normalise(k);
-    key.mods.remove(KeyModifiers::SUPER);
+    let key = table_key(k);
     let find = |key: Key| table.iter().find(|r| r.keys().any(|k| k == key));
     let row = find(key).or_else(|| {
         let ctrl_shift = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
@@ -401,8 +417,7 @@ pub enum Exit {
 /// table's quit row (`q`, `ctrl+q`, the app's own) quits. While `typing` into a field a bare letter
 /// types, so only the quit row's Ctrl keys quit. `None`: the overlay's own key, or nothing.
 pub fn exit<A: Copy>(table: &[Row<A>], k: KeyEvent, typing: bool) -> Option<Exit> {
-    let mut key = normalise(k);
-    key.mods.remove(KeyModifiers::SUPER);
+    let key = table_key(k);
     if key == Key::plain(KeyCode::Esc) {
         return Some(Exit::Close);
     }
