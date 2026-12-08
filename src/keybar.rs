@@ -7,6 +7,7 @@ use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 use crate::keys::{Row, Universal, lookup};
 use crate::theme::Theme;
@@ -90,10 +91,16 @@ impl KeyBar {
 }
 
 /// The default drawing: up to [`MAX`] hints, each key in the theme's key style and what it does in
-/// its dim style.
+/// its dim style. Where they don't fit the width, the least useful go first (from the end, before
+/// the last, which is `? keys` when help is live), so no hint is cut in half.
 pub fn draw(f: &mut Frame, area: Rect, hints: &[Hint], theme: &Theme) {
+    let mut shown: Vec<&Hint> = hints.iter().take(MAX).collect();
+    let width = |hs: &[&Hint]| hs.iter().map(|h| h.key.width() + h.what.width() + 4).sum::<usize>();
+    while shown.len() > 1 && width(&shown) > usize::from(area.width) + 3 {
+        shown.remove(shown.len() - 2);
+    }
     let mut spans = Vec::new();
-    for h in hints.iter().take(MAX) {
+    for h in shown {
         spans.push(Span::styled(h.key.clone(), theme.key));
         spans.push(Span::styled(format!(" {}   ", h.what), theme.dim));
     }

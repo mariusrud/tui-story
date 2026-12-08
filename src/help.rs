@@ -138,7 +138,7 @@ impl Help {
 
     /// Help over the table and its sections.
     pub fn with<A: Copy>(table: &[Row<A>], sections: &[Section]) -> Help {
-        Help { list: List::new(lines_with(table, sections).len()).closing(&[Universal::Help]) }
+        Help { list: List::new(lines_with(table, sections).len()).closing(&[Universal::Help, Universal::Parent]) }
     }
 
     /// The first line shown.
@@ -146,8 +146,8 @@ impl Help {
         self.list.selected().unwrap_or(0)
     }
 
-    /// A key: the list's moves scroll; `?` and `esc` close, the quit keys quit; anything else does
-    /// nothing.
+    /// A key: the list's moves scroll; `?`, `esc` and the back keys (`h`, `←`, any the table adds)
+    /// close, as they close the menu; the quit keys quit; anything else does nothing.
     pub fn key<A: Copy>(&mut self, table: &[Row<A>], k: KeyEvent) -> Option<Exit> {
         match self.list.key(table, k, |_| false) {
             Step::Close => Some(Exit::Close),

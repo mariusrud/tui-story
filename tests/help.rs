@@ -58,6 +58,13 @@ fn question_mark_or_esc_closes_it_and_quit_keys_quit() {
 }
 
 #[test]
+fn back_keys_close_it_as_they_close_the_menu() {
+    for k in [ch('h'), key(KeyCode::Left), key(KeyCode::Backspace)] {
+        assert_eq!(Help::new(TABLE).key(TABLE, k), Some(Exit::Close), "{k:?}");
+    }
+}
+
+#[test]
 fn it_scrolls_by_the_lists_keys() {
     let mut h = Help::new(TABLE);
     let first = screen(60, 6, |f| help::draw(f, f.area(), &mut h, TABLE, |_| true, &Theme::default()));

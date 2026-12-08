@@ -131,3 +131,15 @@ fn a_dialog_names_its_own_keys() {
     let s = screen(40, 1, |f| keybar::draw(f, f.area(), &h, &Theme::default()));
     assert!(s.find("esc cancel").is_some());
 }
+
+#[test]
+fn a_narrow_bar_drops_middle_keys_and_keeps_help_last() {
+    let h: Vec<Hint> =
+        (0..7).map(|i| Hint::raw(format!("k{i}"), "something")).chain([Hint::raw("?", "keys")]).collect();
+    let s = screen(50, 1, |f| keybar::draw(f, f.area(), &h, &Theme::default()));
+    assert!(s.find("? keys").is_some(), "{}", s.text());
+    assert!(s.find("k0 something").is_some(), "the most useful key stays: {}", s.text());
+    assert!(s.find("k6").is_none(), "the least useful goes first: {}", s.text());
+    let cut = s.text().lines().all(|l| !l.contains("somethi ") && !l.trim_end().ends_with("somethin"));
+    assert!(cut, "no hint is cut in half: {}", s.text());
+}
