@@ -51,13 +51,16 @@ fn stops(text: &str, first: KeyEvent, step: KeyEvent) -> Vec<String> {
 }
 
 #[test]
-fn option_arrows_stop_at_the_mac_word_boundaries_on_the_three_strings() {
+fn option_arrows_stop_where_the_claude_code_prompt_does_on_the_three_strings() {
     let (l, r, home, end) = (alt(KeyCode::Left), alt(KeyCode::Right), cmd(KeyCode::Left), cmd(KeyCode::Right));
     assert_eq!(
         stops(NAME, home, r),
         [
             "2026|-11-27_GigLive_Reel3_v2.mp4",
             "2026-11|-27_GigLive_Reel3_v2.mp4",
+            "2026-11-27|_GigLive_Reel3_v2.mp4",
+            "2026-11-27_GigLive|_Reel3_v2.mp4",
+            "2026-11-27_GigLive_Reel3|_v2.mp4",
             "2026-11-27_GigLive_Reel3_v2|.mp4",
             "2026-11-27_GigLive_Reel3_v2.mp4|",
         ]
@@ -66,6 +69,9 @@ fn option_arrows_stop_at_the_mac_word_boundaries_on_the_three_strings() {
         stops(NAME, end, l),
         [
             "2026-11-27_GigLive_Reel3_v2.|mp4",
+            "2026-11-27_GigLive_Reel3_|v2.mp4",
+            "2026-11-27_GigLive_|Reel3_v2.mp4",
+            "2026-11-27_|GigLive_Reel3_v2.mp4",
             "2026-11-|27_GigLive_Reel3_v2.mp4",
             "2026-|11-27_GigLive_Reel3_v2.mp4",
             "|2026-11-27_GigLive_Reel3_v2.mp4",
@@ -78,12 +84,14 @@ fn option_arrows_stop_at_the_mac_word_boundaries_on_the_three_strings() {
             "~/Developer/files|-cli/src/text.rs",
             "~/Developer/files-cli|/src/text.rs",
             "~/Developer/files-cli/src|/text.rs",
+            "~/Developer/files-cli/src/text|.rs",
             "~/Developer/files-cli/src/text.rs|",
         ]
     );
     assert_eq!(
         stops(PATH, end, l),
         [
+            "~/Developer/files-cli/src/text.|rs",
             "~/Developer/files-cli/src/|text.rs",
             "~/Developer/files-cli/|src/text.rs",
             "~/Developer/files-|cli/src/text.rs",
@@ -92,8 +100,8 @@ fn option_arrows_stop_at_the_mac_word_boundaries_on_the_three_strings() {
             "|~/Developer/files-cli/src/text.rs",
         ]
     );
-    assert_eq!(stops("don't stop", home, r), ["don't| stop", "don't stop|"]);
-    assert_eq!(stops("don't stop", end, l), ["don't |stop", "|don't stop"]);
+    assert_eq!(stops("don't stop", home, r), ["don|'t stop", "don't| stop", "don't stop|"]);
+    assert_eq!(stops("don't stop", end, l), ["don't |stop", "don'|t stop", "|don't stop"]);
 }
 
 #[test]
@@ -128,17 +136,17 @@ fn deletes_go_by_character_word_and_line_on_either_side() {
     let l = alt(KeyCode::Left);
     assert_eq!(after(NAME, &[key(KeyCode::Backspace)]), "2026-11-27_GigLive_Reel3_v2.mp|");
     assert_eq!(after(NAME, &[alt(KeyCode::Backspace)]), "2026-11-27_GigLive_Reel3_v2.|");
-    assert_eq!(after(NAME, &[l, alt(KeyCode::Backspace)]), "2026-11-|mp4");
+    assert_eq!(after(NAME, &[l, alt(KeyCode::Backspace)]), "2026-11-27_GigLive_Reel3_|mp4");
     assert_eq!(after(NAME, &[ctrl('w')]), "2026-11-27_GigLive_Reel3_v2.|");
     assert_eq!(after(NAME, &[l, cmd(KeyCode::Backspace)]), "|mp4");
     assert_eq!(after(NAME, &[l, ctrl('u')]), "|mp4");
-    assert_eq!(after(NAME, &[l, l, ctrl('k')]), "2026-11-|");
-    assert_eq!(after(NAME, &[l, l, cmd(KeyCode::Delete)]), "2026-11-|");
-    assert_eq!(after(NAME, &[l, l, alt(KeyCode::Delete)]), "2026-11-|.mp4");
-    assert_eq!(after(NAME, &[l, l, alt(KeyCode::Char('d'))]), "2026-11-|.mp4");
+    assert_eq!(after(NAME, &[l, l, ctrl('k')]), "2026-11-27_GigLive_Reel3_|");
+    assert_eq!(after(NAME, &[l, l, cmd(KeyCode::Delete)]), "2026-11-27_GigLive_Reel3_|");
+    assert_eq!(after(NAME, &[l, l, alt(KeyCode::Delete)]), "2026-11-27_GigLive_Reel3_|.mp4");
+    assert_eq!(after(NAME, &[l, l, alt(KeyCode::Char('d'))]), "2026-11-27_GigLive_Reel3_|.mp4");
     assert_eq!(after(NAME, &[l, key(KeyCode::Delete)]), "2026-11-27_GigLive_Reel3_v2.|p4");
     assert_eq!(after("don't stop", &[alt(KeyCode::Backspace)]), "don't |");
-    assert_eq!(after("don't stop", &[l, alt(KeyCode::Backspace)]), "|stop");
+    assert_eq!(after("don't stop", &[l, alt(KeyCode::Backspace)]), "don'|stop");
 }
 
 #[test]
@@ -211,7 +219,7 @@ fn cmd_z_undoes_and_cmd_shift_z_redoes() {
     // Undo puts the cursor back where it was before the change.
     assert_eq!(
         after(NAME, &[alt(KeyCode::Backspace), l, alt(KeyCode::Backspace), undo]),
-        "2026-11-|27_GigLive_Reel3_v2."
+        "2026-11-27_GigLive_Reel3_|v2."
     );
     assert_eq!(after(NAME, &[alt(KeyCode::Backspace), l, alt(KeyCode::Backspace), undo, undo]), format!("{NAME}|"));
     assert_eq!(after("ab", &[bs, ch('x'), undo]), "a|");
