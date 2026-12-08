@@ -82,3 +82,32 @@ fn the_default_drawing_dims_what_isnt_live_and_takes_the_theme() {
     assert_eq!(s.fg_of("Sync now"), Some(Color::Blue));
     assert_eq!(s.fg_of("Copy"), Some(Color::White));
 }
+
+/// Keys the table doesn't hold (an editor's own, a dialog's), as sections after its groups.
+fn sections() -> Vec<help::Section> {
+    vec![
+        help::Section::new("In the editor").row("Ctrl-S  :w", "Save").row("Ctrl-F  /", "Find in page"),
+        help::Section::new("In a dialog").row("y", "yes"),
+    ]
+}
+
+#[test]
+fn sections_follow_the_tables_groups_in_text_and_on_screen() {
+    let text = help::text_with(TABLE, &sections());
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let at = |s: &str| lines.iter().position(|l| l.ends_with(s)).unwrap_or_else(|| panic!("{s} missing:\n{text}"));
+    assert!(at("Quit") < at("In the editor") && at("In the editor") < at("Save"));
+    assert!(at("Find in page") < at("In a dialog") && at("In a dialog") < at("yes"));
+    assert!(lines[at("Save")].contains("Ctrl-S  :w"), "{}", lines[at("Save")]);
+    assert_eq!(lines[at("In the editor") - 1], "", "a blank line before each section");
+    // The table's own help is unchanged, and still what the contract reads.
+    assert!(help::text(TABLE).lines().all(|l| !l.ends_with("Save")));
+    contract::check(TABLE, &text);
+
+    let mut h = Help::with(TABLE, &sections());
+    let s = screen(60, 30, |f| help::draw_with(f, f.area(), &mut h, TABLE, &sections(), |_| true, &Theme::default()));
+    assert!(s.find("In the editor").is_some() && s.find("Find in page").is_some(), "{}", s.text());
+    h.key(TABLE, ch('G'));
+    let last = screen(60, 6, |f| help::draw_with(f, f.area(), &mut h, TABLE, &sections(), |_| true, &Theme::default()));
+    assert!(last.find("yes").is_some(), "the end of the last section scrolls into view:\n{}", last.text());
+}
