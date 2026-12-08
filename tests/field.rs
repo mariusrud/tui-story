@@ -181,7 +181,7 @@ fn alt_with_a_capital_letter_selects_as_shift_would() {
 #[test]
 fn no_alt_letter_types() {
     let mut h = Harness::new(FieldUnderTest::new("ab"));
-    for k in [alt(KeyCode::Char('x')), alt(KeyCode::Char('X')), alt(KeyCode::Char('é')), cmd(KeyCode::Char('a'))] {
+    for k in [alt(KeyCode::Char('x')), alt(KeyCode::Char('X')), alt(KeyCode::Char('é')), cmd(KeyCode::Char('q'))] {
         h.keys([k]);
         assert_eq!(h.app.last, Some(Edit::Ignored), "{k:?}");
         assert_eq!(shown(&h.app), "ab|", "{k:?}");
@@ -292,4 +292,46 @@ fn the_view_marks_the_selected_columns() {
     f.key(shift(KeyCode::Left));
     let v = f.view(12);
     assert_eq!((v.text.as_str(), v.cursor, v.selected), ("abcd", 2, Some(2..4)));
+}
+
+#[test]
+fn cmd_c_hands_back_the_selection_to_copy_and_leaves_the_text() {
+    let mut f = tui_story::Field::new("~/Library/Mobile Documents");
+    assert_eq!(f.key(cmd(KeyCode::Char('c'))), Edit::Ignored, "nothing selected, nothing to copy");
+    assert_eq!(f.take_copied(), None);
+    f.key(with(KeyCode::Left, KeyModifiers::SUPER | KeyModifiers::SHIFT));
+    assert_eq!(f.key(cmd(KeyCode::Char('c'))), Edit::Moved);
+    assert_eq!(f.take_copied().as_deref(), Some("~/Library/Mobile Documents"));
+    assert_eq!(f.take_copied(), None, "taken once");
+    assert_eq!(f.as_str(), "~/Library/Mobile Documents");
+}
+
+#[test]
+fn cmd_x_cuts_the_selection_and_hands_it_back_to_copy() {
+    let mut f = tui_story::Field::new("abc def");
+    f.key(with(KeyCode::Left, KeyModifiers::ALT | KeyModifiers::SHIFT));
+    assert_eq!(f.key(cmd(KeyCode::Char('x'))), Edit::Changed);
+    assert_eq!(f.take_copied().as_deref(), Some("def"));
+    assert_eq!(f.as_str(), "abc ");
+    f.key(cmd(KeyCode::Char('z')));
+    assert_eq!(f.as_str(), "abc def", "a cut undoes");
+}
+
+#[test]
+fn cmd_a_selects_the_whole_field() {
+    let mut f = tui_story::Field::new("abcd");
+    f.key(key(KeyCode::Home));
+    assert_eq!(f.key(cmd(KeyCode::Char('a'))), Edit::Moved);
+    assert_eq!(f.selected(), "abcd");
+}
+
+#[test]
+fn the_drawn_field_shows_its_selection_in_the_selected_style() {
+    use tui_story::ratatui::style::Style;
+    let theme = tui_story::Theme::default();
+    let mut f = tui_story::Field::new("abcd");
+    f.key(shift(KeyCode::Left));
+    let spans = tui_story::draw::field_spans(&f.view(12), Style::new(), &theme);
+    let styled: String = spans.iter().filter(|s| s.style == theme.selected).map(|s| s.content.as_ref()).collect();
+    assert_eq!(styled, "d");
 }

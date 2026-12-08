@@ -40,6 +40,11 @@ impl Key {
         Key { code: KeyCode::Char(c), mods: KeyModifiers::ALT }
     }
 
+    /// Alt (Option) with a key that isn't a character (`Alt-↑`).
+    pub const fn alt_key(code: KeyCode) -> Key {
+        Key { code, mods: KeyModifiers::ALT }
+    }
+
     fn has(&self, m: KeyModifiers) -> bool {
         self.mods.contains(m)
     }
@@ -270,8 +275,9 @@ impl Universal {
             Into => keys!(Key::ch('l'), Key::plain(KRight)),
             Up => keys!(Key::ch('k'), Key::plain(KUp)),
             Down => keys!(Key::ch('j'), Key::plain(KDown)),
-            Top => keys!(Key::ch('g')),
-            Bottom => keys!(Key::ch('G')),
+            // Option with an arrow jumps to an end, as in Finder's lists (⌘↑ is Finder's parent).
+            Top => keys!(Key::ch('g'), Key::alt_key(KUp)),
+            Bottom => keys!(Key::ch('G'), Key::alt_key(KDown)),
             HalfDown => keys!(Key::ctrl('d')),
             HalfUp => keys!(Key::ctrl('u')),
             Menu => keys!(Key::plain(KEnter)),

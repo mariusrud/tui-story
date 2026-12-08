@@ -50,3 +50,19 @@ pub fn keys_width(keys: &[(&str, &str)]) -> usize {
     use unicode_width::UnicodeWidthStr;
     keys.iter().map(|(k, w)| k.width() + w.width() + 3).sum::<usize>() + 2
 }
+
+/// A field's [`View`](crate::field::View) as spans in `base`, its selected columns in the theme's
+/// selected style over it: how any app draws a [`Field`](crate::Field) with its selection showing.
+pub fn field_spans(v: &crate::field::View, base: ratatui::style::Style, theme: &Theme) -> Vec<Span<'static>> {
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
+    let mut col = 0;
+    v.text
+        .graphemes(true)
+        .map(|g| {
+            let selected = v.selected.as_ref().is_some_and(|s| s.contains(&col));
+            col += g.width();
+            Span::styled(g.to_string(), if selected { base.patch(theme.selected) } else { base })
+        })
+        .collect()
+}

@@ -5,7 +5,7 @@
 use tui_story::keys::{Key, Row, Universal};
 use tui_story::list::{self, List, Step};
 use tui_story::ratatui::style::Style;
-use tui_story::testing::{Color, KeyCode, ch, ctrl, key, screen, shift};
+use tui_story::testing::{Color, KeyCode, alt, ch, cmd, ctrl, key, screen, shift};
 use tui_story::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,17 @@ fn moves_by_the_contracts_keys_and_stops_at_the_ends() {
     assert_eq!(l.selected(), Some(3), "stops at the bottom");
     l.key(TABLE, key(KeyCode::Home), all);
     assert_eq!(l.selected(), Some(0), "a row's own extra key moves too");
+}
+
+#[test]
+fn option_with_an_arrow_jumps_to_the_ends() {
+    let mut l = List::new(5);
+    l.key(TABLE, alt(KeyCode::Down), all);
+    assert_eq!(l.selected(), Some(4), "Option-↓ is the bottom");
+    l.key(TABLE, alt(KeyCode::Up), all);
+    assert_eq!(l.selected(), Some(0), "Option-↑ is the top");
+    l.key(TABLE, cmd(KeyCode::Down), all);
+    assert_eq!(l.selected(), Some(1), "Cmd-↓ is left to Finder's meaning: a plain move for now");
 }
 
 #[test]

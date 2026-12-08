@@ -88,6 +88,8 @@ pub struct Field {
     typing: bool,
     /// A path prompt: pastes read through the path codec, `~` meaning this folder.
     home: Option<PathBuf>,
+    /// What Cmd-C or Cmd-X last handed back for the pasteboard ([`Field::take_copied`]).
+    copied: Option<String>,
 }
 
 /// What fits in a given width: the text shown, the cursor's column, and the selected columns.
@@ -221,6 +223,20 @@ impl Field {
         self.restore(true)
     }
 
+    /// Cmd-A: selects the whole field.
+    fn select_all(&mut self) -> Edit {
+        self.anchor = Some(0);
+        self.at = self.text.len();
+        self.typing = false;
+        Edit::Moved
+    }
+
+    /// What Cmd-C or Cmd-X last copied, once: the app puts it on the pasteboard
+    /// ([`crate::paths::to_pasteboard`]), since a field has none of its own.
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.copied.take()
+    }
+
     /// A bracketed paste: one insert and one undo step. Trailing line ends are dropped and inner ones
     /// become spaces, so a paste never submits the field.
     pub fn paste(&mut self, text: &str) -> Edit {
@@ -248,7 +264,8 @@ impl Field {
     }
 
     /// Applies one key: typing, moving or selecting (by character, word or line), deleting (the
-    /// same), undo and redo. Anything else comes back `Ignored`.
+    /// same), undo and redo, Cmd-A, and Cmd-C and Cmd-X ([`Field::take_copied`]). Anything else comes
+    /// back `Ignored`.
     pub fn key(&mut self, k: KeyEvent) -> Edit {
         let m = k.modifiers;
         let ctrl = m.contains(KeyModifiers::CONTROL);
@@ -310,6 +327,14 @@ impl Field {
                 'f' => self.go(word_right(s, at), shift),
                 'd' => self.cut(word_right(s, at)),
                 _ => Edit::Ignored,
+            },
+            KeyCode::Char('a') if cmd => self.select_all(),
+            KeyCode::Char('c' | 'x') if cmd => match self.selection() {
+                None => Edit::Ignored,
+                Some(r) => {
+                    self.copied = Some(self.text[r.clone()].to_string());
+                    if code == KeyCode::Char('x') { self.replace(r, "", false) } else { Edit::Moved }
+                }
             },
             KeyCode::Char(_) if cmd => Edit::Ignored,
             KeyCode::Char(c) => self.insert(c.encode_utf8(&mut [0; 4]), true),

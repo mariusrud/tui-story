@@ -258,16 +258,7 @@ pub fn draw_prompt(f: &mut Frame, area: Rect, p: &Prompt, theme: &Theme) -> Posi
     let inner = frame_with_keys(f, r, &p.title, PROMPT_KEYS, theme);
     let v = p.field.view(inner.width.saturating_sub(1) as usize);
     let mut spans = vec![Span::raw(" ")];
-    let cols: Vec<&str> = {
-        use unicode_segmentation::UnicodeSegmentation;
-        v.text.graphemes(true).collect()
-    };
-    let mut col = 0;
-    for g in cols {
-        let selected = v.selected.as_ref().is_some_and(|s| s.contains(&col));
-        spans.push(Span::styled(g.to_string(), if selected { theme.text.patch(theme.selected) } else { theme.text }));
-        col += g.width();
-    }
+    spans.extend(crate::draw::field_spans(&v, theme.text, theme));
     f.render_widget(Paragraph::new(Line::from(spans)), inner);
     Position::new(inner.x + (1 + v.cursor).min(inner.width as usize) as u16, inner.y)
 }
