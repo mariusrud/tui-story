@@ -1,5 +1,5 @@
 //! The Enter menu (feature `menu`, spec story 22): the context menu on whatever Enter was pressed
-//! on. Each row is an action of the app's table, shown with its label and first key, and that key
+//! on. Each row is an action of the app's table, shown with its menu label and first key, and that key
 //! chooses the row inside the menu. [`Menu`] is the state and keys, with no drawing; [`draw`] is the
 //! default drawing.
 
@@ -84,7 +84,7 @@ pub fn draw<A: Copy + PartialEq>(
         .map(|r| {
             r.map(|a| {
                 let row = row_of(a);
-                let label = row.map_or("", |r| r.label);
+                let label = row.map_or("", |r| r.menu_label());
                 let key = row.and_then(|r| r.keys().next()).map(|k| k.to_string()).unwrap_or_default();
                 (label, key)
             })

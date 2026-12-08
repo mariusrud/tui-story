@@ -106,3 +106,23 @@ fn the_default_drawing_shows_each_rows_label_and_key() {
     let r_key = s.find(" r ").unwrap();
     assert_eq!(s.buf[(r_key.x + 1, r_key.y)].fg, Color::Yellow);
 }
+
+#[test]
+fn a_row_may_read_shorter_in_the_menu_than_in_help() {
+    const LONG: &[Row<Act>] = &[
+        Row::universal(Act::Into, Universal::Into, "Into the folder (follows a symlink)", "Move").menu("Go in"),
+        Row::universal(Act::Copy, Universal::Copy, "Copy", "Item"),
+        Row::universal(Act::Quit, Universal::Quit, "Quit", "App"),
+    ];
+    assert_eq!(LONG[0].menu_label(), "Go in");
+    assert_eq!(LONG[1].menu_label(), "Copy", "no menu label: the label");
+    let mut m = Menu::new("x", vec![Some(Act::Into), Some(Act::Copy)]);
+    let text = screen(60, 8, |f| {
+        menu::draw(f, f.area(), &mut m, LONG, &Theme::default());
+    })
+    .text();
+    assert!(text.contains("Go in") && !text.contains("follows"), "{text}");
+    let help = tui_story::help::text(LONG);
+    assert!(help.contains("Into the folder (follows a symlink)"), "help keeps the long label:\n{help}");
+    tui_story::contract::check(LONG, &help);
+}

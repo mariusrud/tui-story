@@ -15,7 +15,7 @@ pub mod contract;
 #[cfg(feature = "dialog")]
 pub mod dialog;
 #[cfg(any(feature = "help", feature = "menu", feature = "dialog"))]
-mod draw;
+pub mod draw;
 pub mod field;
 pub mod guard;
 #[cfg(feature = "help")]

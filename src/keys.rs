@@ -310,22 +310,35 @@ pub struct Row<A: 'static> {
     pub extra: &'static [Key],
     pub label: &'static str,
     pub group: &'static str,
+    /// A shorter label for the Enter menu (`"Open"` where help says what it opens with); empty
+    /// means the label.
+    pub short: &'static str,
 }
 
 impl<A: Copy> Row<A> {
     /// A universal verb: its keys come from [`Universal::keys`].
     pub const fn universal(action: A, verb: Universal, label: &'static str, group: &'static str) -> Row<A> {
-        Row { action, verb: Some(verb), extra: &[], label, group }
+        Row { action, verb: Some(verb), extra: &[], label, group, short: "" }
     }
 
     /// An app's own verb, on keys the ADR reserves for apps (or none: an Enter-menu action).
     pub const fn app(action: A, keys: &'static [Key], label: &'static str, group: &'static str) -> Row<A> {
-        Row { action, verb: None, extra: keys, label, group }
+        Row { action, verb: None, extra: keys, label, group, short: "" }
     }
 
     /// Adds keys of the app's own to a universal row (`Home` beside `g`).
     pub const fn also(self, keys: &'static [Key]) -> Row<A> {
         Row { extra: keys, ..self }
+    }
+
+    /// How the Enter menu names the row, when shorter than help's label.
+    pub const fn menu(self, short: &'static str) -> Row<A> {
+        Row { short, ..self }
+    }
+
+    /// The row's name in the Enter menu: its short label, else its label.
+    pub fn menu_label(&self) -> &'static str {
+        if self.short.is_empty() { self.label } else { self.short }
     }
 
     /// Every key of the row: the verb's, then its own.
