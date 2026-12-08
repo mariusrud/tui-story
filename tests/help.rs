@@ -135,3 +135,16 @@ fn the_panel_is_as_wide_as_its_longest_line_up_to_the_screen_and_returns_its_ins
     });
     assert!(narrow.unwrap().width <= 58, "never wider than the screen");
 }
+
+#[test]
+fn a_menu_only_action_says_where_to_find_it() {
+    let text = help::text(TABLE);
+    let upload = text.lines().find(|l| l.trim_end().ends_with("Upload")).expect("Upload listed");
+    assert!(upload.contains("Enter menu"), "{upload:?}");
+    let lines = help::lines(TABLE);
+    assert!(lines.contains(&help::HelpLine::Action {
+        action: Act::Upload,
+        keys: "Enter menu".into(),
+        label: "Upload"
+    }));
+}

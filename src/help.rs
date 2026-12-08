@@ -17,6 +17,9 @@ use crate::keys::{Exit, Row, Universal};
 use crate::list::{List, Step};
 use crate::theme::Theme;
 
+/// What help shows in the keys column of an action with no key: it is reached from the Enter menu.
+pub const MENU_ONLY: &str = "Enter menu";
+
 /// One line of help.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HelpLine<A> {
@@ -24,7 +27,7 @@ pub enum HelpLine<A> {
     Group(&'static str),
     /// A [`Section`]'s heading.
     Heading(String),
-    /// An action: its keys, named and joined (`h, ←, Backspace`; empty for a menu-only action), and
+    /// An action: its keys, named and joined (`h, ←, Backspace`; [`MENU_ONLY`] for a menu-only action), and
     /// its label.
     Action { action: A, keys: String, label: &'static str },
     /// A row of a [`Section`]: keys that aren't the table's, and what they do.
@@ -75,6 +78,7 @@ pub fn lines_with<A: Copy>(table: &[Row<A>], sections: &[Section]) -> Vec<HelpLi
         out.push(HelpLine::Group(g));
         for r in table.iter().filter(|r| r.group == g) {
             let keys = r.keys().map(|k| k.to_string()).collect::<Vec<_>>().join(", ");
+            let keys = if keys.is_empty() { MENU_ONLY.to_string() } else { keys };
             out.push(HelpLine::Action { action: r.action, keys, label: r.label });
         }
     }
