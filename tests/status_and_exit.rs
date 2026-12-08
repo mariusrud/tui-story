@@ -1,8 +1,9 @@
-//! The status line (story 24) and the shared quit/escape rule (story 18).
+//! The status line (story 24; its drawing under a theme: `tests/theme.rs`) and the shared
+//! quit/escape rule (story 18).
 
 use tui_story::keys::{Exit, Key, Row, Universal, exit};
 use tui_story::status::{Level, Status};
-use tui_story::testing::{KeyCode, ch, ctrl, key, screen};
+use tui_story::testing::{KeyCode, ch, ctrl, key};
 
 #[test]
 fn a_message_lasts_until_the_next_key() {
@@ -20,18 +21,6 @@ fn the_next_message_replaces_it() {
     s.info("Moved");
     assert_eq!(s.text(), Some("Moved"));
     assert_eq!(s.message().map(|m| m.level), Some(Level::Info));
-}
-
-#[test]
-fn errors_are_red() {
-    use tui_story::testing::Color;
-    let mut s = Status::default();
-    s.error("No such folder");
-    let red = screen(40, 1, |f| f.render_widget(s.line(), f.area()));
-    assert_eq!(red.fg_of("No such"), Some(Color::Red));
-    s.info("Moved");
-    let plain = screen(40, 1, |f| f.render_widget(s.line(), f.area()));
-    assert_eq!(plain.fg_of("Moved"), Some(Color::Reset));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

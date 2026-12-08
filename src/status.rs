@@ -1,8 +1,9 @@
 //! The status line: one message, there until the next key or the next message. The app calls
 //! [`Status::key`] as it starts handling each key, so a message the key sets shows after it.
 
-use ratatui::style::{Color, Style};
 use ratatui::text::Line;
+
+use crate::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -43,12 +44,12 @@ impl Status {
         self.message.as_ref().map(|m| m.text.as_str())
     }
 
-    /// The message as a line, an error in red, in the terminal's own colours otherwise.
-    pub fn line(&self) -> Line<'_> {
+    /// The message as a line: an error in the theme's error style (red by default), else its text.
+    pub fn line(&self, theme: &Theme) -> Line<'_> {
         match &self.message {
             None => Line::default(),
             Some(m) => {
-                let style = if m.level == Level::Error { Style::new().fg(Color::Red) } else { Style::new() };
+                let style = if m.level == Level::Error { theme.error } else { theme.text };
                 Line::styled(m.text.as_str(), style)
             }
         }
