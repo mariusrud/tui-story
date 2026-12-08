@@ -510,6 +510,7 @@ dependencies = [
 name = "tui-story"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "ratatui",
  "tempfile",
  "tui-story",

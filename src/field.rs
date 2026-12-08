@@ -7,6 +7,7 @@
 //! (atlas) moves by the same rules over its own buffer.
 
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use unicode_segmentation::UnicodeSegmentation;
@@ -71,6 +72,8 @@ pub struct Field {
     redo: Vec<(String, usize)>,
     /// The last change was a typed character, so the next one joins its undo step.
     typing: bool,
+    /// A path prompt: pastes read through the path codec, `~` meaning this folder.
+    home: Option<PathBuf>,
 }
 
 /// What fits in a given width: the text shown, the cursor's column, and the selected columns.
@@ -91,6 +94,18 @@ impl Field {
         Field { at: text.len(), text, ..Field::default() }
     }
 
+    /// Marks the field as a path prompt: a paste is read through the path codec
+    /// ([`crate::paths::read`]) in any form it arrives in, and shows plain, `~` for `home`
+    /// ([`crate::paths::home`] for the user's).
+    pub fn for_paths(self, home: &Path) -> Field {
+        Field { home: Some(home.to_path_buf()), ..self }
+    }
+
+    /// The paths a path prompt holds, read through the codec. Empty for a field that isn't one.
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.home.as_deref().map_or_else(Vec::new, |home| crate::paths::read(&self.text, home))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.text
     }
@@ -99,9 +114,9 @@ impl Field {
         self.text.is_empty()
     }
 
-    /// Empties the field and its history.
+    /// Empties the field and its history; a path prompt stays one.
     pub fn clear(&mut self) {
-        *self = Field::default();
+        *self = Field { home: self.home.take(), ..Field::default() };
     }
 
     /// The cursor, a byte offset.
@@ -195,6 +210,19 @@ impl Field {
     /// A bracketed paste: one insert and one undo step. Trailing line ends are dropped and inner ones
     /// become spaces, so a paste never submits the field.
     pub fn paste(&mut self, text: &str) -> Edit {
+        if let Some(home) = &self.home {
+            let paths = crate::paths::read(text, home);
+            let r = self.selection().unwrap_or(self.at..self.at);
+            let alone = self.text.len() == r.len();
+            let shown: Vec<String> = paths.iter().map(|p| crate::paths::tilde(p, home)).collect();
+            // Alone in the field, one path shows plain; beside anything else each is quoted, so the
+            // field still reads back as separate paths.
+            let text = match shown.as_slice() {
+                [one] if alone => one.clone(),
+                _ => shown.iter().map(|s| crate::paths::quote(s)).collect::<Vec<_>>().join(" "),
+            };
+            return self.insert(&text, false);
+        }
         let text = text.trim_end_matches(['\r', '\n']).replace("\r\n", " ").replace(['\r', '\n'], " ");
         self.insert(&text, false)
     }

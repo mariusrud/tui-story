@@ -225,3 +225,37 @@ impl Driven for FieldUnderTest {
         f.set_cursor_position((area.x + v.cursor as u16, area.y));
     }
 }
+
+/// A terminal that records what the guard writes and whether raw mode is on. Clones share it.
+#[derive(Clone, Default)]
+pub struct Recording {
+    inner: std::sync::Arc<std::sync::Mutex<(String, bool)>>,
+}
+
+impl Recording {
+    /// A [`crate::guard::Tty`] writing into this recording.
+    pub fn tty(&self) -> impl crate::guard::Tty + use<> {
+        self.clone()
+    }
+
+    /// Every escape sequence written so far.
+    pub fn stream(&self) -> String {
+        self.inner.lock().unwrap().0.clone()
+    }
+
+    /// Whether raw mode is on.
+    pub fn raw(&self) -> bool {
+        self.inner.lock().unwrap().1
+    }
+}
+
+impl crate::guard::Tty for Recording {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.inner.lock().unwrap().0.push_str(&String::from_utf8_lossy(bytes));
+        Ok(())
+    }
+    fn raw(&mut self, on: bool) -> std::io::Result<()> {
+        self.inner.lock().unwrap().1 = on;
+        Ok(())
+    }
+}
