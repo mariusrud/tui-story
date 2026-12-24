@@ -41,7 +41,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// Shares the width out among the steps, which otherwise take a cell each.
+    /// Shares the width out among the steps, which otherwise take a cell each: columns of one width, and what is left over
+    /// in the gaps. Where not each gap has a cell there are none.
     pub fn spread(mut self) -> Self {
         self.spread = true;
         self
@@ -175,10 +176,14 @@ impl Widget for &Chart<'_> {
             None if peak > 0.0 => peak,
             None => 1.0,
         };
-        let pitch = if self.spread { ((wide + 1) / count.max(1)).max(1) } else { 1 };
-        let gap = u16::from(pitch > 1);
-        let used = if self.spread && count > 0 { pitch * count - gap } else { wide };
-        let (from, right) = (side, side + used);
+        let (from, right) = (side, area.width);
+        let bar = if self.spread { ((wide + 1) / count.max(1)).saturating_sub(1) } else { 0 };
+        let cells = bar.max(1);
+        // By how many steps from the newest, which stands at the right edge.
+        let place = |back: u16| match bar {
+            0 => right - 1 - back,
+            _ => right - bar - (u32::from(back) * u32::from(wide - bar) / u32::from(count.max(2) - 1)) as u16,
+        };
 
         let steps = f64::from(high) * 8.0;
         let eighths = |value: f64| ((value / top * steps).ceil() as u32).min(u32::from(high) * 8);
@@ -194,7 +199,7 @@ impl Widget for &Chart<'_> {
                     3..=5 => "─",
                     _ => "▔",
                 };
-                pen.put(from, y, &mark.repeat(used.into()), faint);
+                pen.put(from, y, &mark.repeat(wide.into()), faint);
                 pen.right(from - 1, y, &figure(full), dim);
             }
             if line.is_none_or(|(y, _)| y > 0) {
@@ -204,8 +209,8 @@ impl Widget for &Chart<'_> {
         let first = self.steps.len() - usize::from(count);
         for (nth, step) in self.steps.iter().enumerate().skip(first) {
             let is_newest = nth + 1 == self.steps.len();
-            let x = right + gap - pitch * (self.steps.len() - nth) as u16;
-            let cells = usize::from(pitch - gap);
+            let x = place((self.steps.len() - nth - 1) as u16);
+            let cells = usize::from(cells);
             let Some(value) = *step else {
                 if is_known {
                     pen.put(x, high - 1, &"·".repeat(cells), faint);
@@ -239,8 +244,9 @@ impl Widget for &Chart<'_> {
             }
         }
         if let Some((oldest, newest)) = ends {
-            let from = if self.spread { from } else { 0 };
             let (left, wide) = (oldest.width() as u16, newest.width() as u16);
+            let room = right.saturating_sub(sum([left, 1, wide]));
+            let from = if self.spread && count > 0 { place(count - 1).min(room.max(from)) } else { 0 };
             let mut put = |x: u16, line: &Line, cells: u16| {
                 let place = Rect::new(area.x + x, area.y + high, cells, 1).intersection(pen.buf.area);
                 line.clone().style(dim.patch(line.style)).render(place, pen.buf);

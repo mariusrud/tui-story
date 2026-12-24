@@ -351,6 +351,21 @@ fn every_holder_is_drawn_though_the_size_is_smaller() {
 }
 
 #[test]
+fn a_spread_chart_ends_at_the_right_edge_with_even_gaps_or_none() {
+    let chart = Chart::new([Some(1.0); 5]).spread().ends("a", "e");
+    shows(&chart, (14, 2), &["██ ██ ██ ██ ██", "a            e"]);
+    shows(&chart, (12, 2), &["█  █  █  █ █", "a          e"]);
+    shows(&chart, (8, 2), &["   █████", "   a   e"]);
+    for width in 11..60 {
+        let line = drawn(&chart, width, 1).text();
+        let mut gaps: Vec<usize> = line.trim().split('█').map(str::len).filter(|gap| *gap > 0).collect();
+        gaps.sort_unstable();
+        assert!(line.trim_end_matches('\n').ends_with('█'), "{width}: {line}");
+        assert!(gaps.is_empty() || gaps.len() == 4 && gaps[3] - gaps[0] < 2, "{width}: {line}");
+    }
+}
+
+#[test]
 fn a_chart_that_is_cut_says_nothing_of_the_step_that_went() {
     let steps = |count: u32| (0..count).map(|nth| Some(f64::from(nth)));
     let chart = |count| Chart::new(steps(count)).ends("oldest", "today");
