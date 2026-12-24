@@ -14,7 +14,9 @@
 //! - A reference to one is a ratatui [`Widget`](ratatui::widgets::Widget). It keeps no state, and paints only the cells it
 //!   uses, so an app may paint over them (a fade) or under them (a wash).
 //! - `height` is how many lines the full form takes at a width. In a lower or narrower place it draws a smaller form.
-//! - `None` is what isn't known. It is never drawn as nothing, and little is never drawn as nothing.
+//! - `None` is what isn't known, and so is an amount that isn't finite or is below nothing. It is told apart from nothing by
+//!   a word, a mark or the lack of a bar, and little by at least one square or eighth.
+//! - A figure that has no room isn't shown in part, and `+n` counts what was left out.
 //! - With styles that have no foreground (`NO_COLOR`) shades and shapes tell apart what colours otherwise do.
 
 mod chart;
@@ -43,8 +45,10 @@ const NONE: &str = "none";
 const MOST: usize = 4096;
 
 /// The styles of what a display draws by itself. What stands for the app's own data (a job, a part, an alarm) brings its
-/// own style. The default is the terminal's own sixteen colours, which suit a light and a dark ground.
+/// own style. The default is the terminal's own sixteen colours, which suit a light and a dark ground: begin with it or with
+/// [`Tones::plain`], and set the fields that differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Tones {
     /// The answer: a number, the newest step of a chart.
     pub strong: Style,
@@ -70,6 +74,23 @@ impl Tones {
     pub fn plain() -> Tones {
         let none = Style::new();
         Tones { strong: none, text: none, dim: none, faint: none, unknown: none }
+    }
+}
+
+fn known(amount: impl Into<Option<f64>>) -> Option<f64> {
+    amount.into().filter(|amount| amount.is_finite() && *amount >= 0.0)
+}
+
+fn sum(cells: impl IntoIterator<Item = u16>) -> u16 {
+    cells.into_iter().fold(0, u16::saturating_add)
+}
+
+/// [`UNKNOWN`] or [`NONE`], or a sign for it where the word has no room.
+fn word(said: &'static str, width: u16) -> &'static str {
+    match said {
+        _ if cells(said) <= width => said,
+        UNKNOWN => "?",
+        _ => "-",
     }
 }
 
@@ -115,4 +136,18 @@ fn cut(text: &str, width: u16) -> String {
         out.push('…');
     }
     out
+}
+
+/// As [`cut`], without a word that has a digit in it and isn't whole.
+fn cut_figure(text: &str, width: u16) -> String {
+    let short = cut(text, width);
+    let Some(kept) = short.strip_suffix('…').filter(|_| short != text) else { return short };
+    let from = kept.rfind(' ').map_or(0, |at| at + 1);
+    let rest = text.char_indices().nth(kept[..from].chars().count()).map_or("", |(at, _)| &text[at..]);
+    let whole = rest.split(' ').next().unwrap_or("");
+    let is_whole = cells(whole) <= cells(&kept[from..]);
+    if is_whole || !whole.contains(|c: char| c.is_ascii_digit()) {
+        return short;
+    }
+    format!("{}…", kept[..from].trim_end())
 }

@@ -6,7 +6,7 @@ use ratatui::style::Modifier;
 use ratatui::text::Span;
 use ratatui::widgets::Widget;
 
-use super::{Pen, Tones, UNKNOWN, cells, cut};
+use super::{Pen, Tones, UNKNOWN, cells, cut, cut_figure};
 
 const DIGITS: [[&str; 3]; 10] = [
     ["█▀█", "█ █", "▀▀▀"],
@@ -85,14 +85,22 @@ impl Widget for &Number<'_> {
         let tone = if self.value.is_some() { strong } else { unknown };
         let (mut x, mut words_x) = (0, 0);
         match self.value {
-            None => words = format!("{words}: {UNKNOWN}"),
+            None => {
+                let whole = format!("{words}: {UNKNOWN}");
+                words = if is_large || cells(&whole) <= area.width { whole } else { format!("? {words}") };
+            }
             Some(_) if is_large => {
                 let of = self.of.map(|all| format!("of {all}"));
                 note = of.into_iter().chain([note]).filter(|said| !said.is_empty()).collect::<Vec<_>>().join(". ");
             }
             Some(value) => {
-                words_x = pen.put(0, 0, &value.to_string(), strong.add_modifier(Modifier::BOLD)) + 1;
+                let whole = value.to_string();
+                let value = cut_figure(&whole, area.width);
+                words_x = pen.put(0, 0, &value, strong.add_modifier(Modifier::BOLD)) + 1;
                 words = self.of.map_or_else(String::new, |all| format!("of {all} ")) + &words;
+                if value != whole {
+                    words.clear();
+                }
             }
         }
         if is_large {
@@ -105,11 +113,11 @@ impl Widget for &Number<'_> {
             x += 1;
             words_x = x;
         }
-        pen.put(words_x, 0, &cut(&words, area.width.saturating_sub(words_x)), tone);
+        pen.put(words_x, 0, &cut_figure(&words, area.width.saturating_sub(words_x)), tone);
         let room = area.width.saturating_sub(x);
         let (first, rest) = if is_large { split(&note, room) } else { (&*note, "") };
         let style = dim.patch(self.note.style);
-        pen.put(x, 1, &cut(first, room), style);
+        pen.put(x, 1, &cut_figure(first, room), style);
         pen.put(x, 2, &cut(rest, room), style);
     }
 }

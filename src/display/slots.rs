@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Widget;
 
-use super::{Pen, Tones, cells, cut};
+use super::{NONE, Pen, Tones, cells, cut, word};
 
 /// Somebody who holds places.
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ pub struct Slots<'a> {
 
 impl<'a> Slots<'a> {
     /// `held` in the order they stand. What of `size` is then neither held nor free is held by somebody without a name, or,
-    /// where `free` is `None`, not known.
+    /// where `free` is `None`, not known. Every place that is held is drawn, though they be more than `size`.
     pub fn new(size: u32, free: impl Into<Option<u32>>, held: impl IntoIterator<Item = Held<'a>>) -> Self {
         Slots { size, free: free.into(), held: held.into_iter().collect(), tones: Tones::default() }
     }
@@ -50,7 +50,8 @@ impl<'a> Slots<'a> {
 
     fn groups(&self) -> Vec<Group<'_>> {
         let Tones { dim, faint, unknown, .. } = self.tones;
-        let mut left = self.size;
+        let held = self.held.iter().fold(0, |all: u32, held| all.saturating_add(held.count));
+        let mut left = self.size.max(held);
         let mut take = |count: u32| {
             let taken = count.min(left);
             left -= taken;
@@ -59,14 +60,15 @@ impl<'a> Slots<'a> {
         let is_plain = |style: Style| style.fg.is_none();
         let mut groups = Vec::new();
         for (nth, held) in self.held.iter().enumerate() {
-            let shade =
-                if is_plain(held.style) { ["███", "▓▓▓", "▒▒▒"][nth % 3] } else { "███" };
-            let look = Look { top: shade, small: "▪", style: held.style };
+            let shade = if is_plain(held.style) { nth % 3 } else { 0 };
+            let (top, small) = [("███", "▪"), ("▓▓▓", "■"), ("▒▒▒", "▮")][shade];
+            let look = Look { top, small, style: held.style };
             groups.push(Group { name: &held.name, count: take(held.count), look });
         }
         let free = take(self.free.unwrap_or(0));
         let other = match self.free {
-            Some(_) => Look { top: if is_plain(dim) { "░░░" } else { "███" }, small: "▪", style: dim },
+            Some(_) if is_plain(dim) => Look { top: "░░░", small: "░", style: dim },
+            Some(_) => Look { top: "███", small: "▪", style: dim },
             None => Look { top: "▛?▜", small: "?", style: unknown },
         };
         groups.push(Group { name: "", count: take(u32::MAX), look: other });
@@ -131,6 +133,10 @@ impl Widget for &Slots<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let mut pen = Pen { buf, area };
         let groups = self.groups();
+        if groups.is_empty() {
+            pen.put(0, 0, word(NONE, area.width), self.tones.dim);
+            return;
+        }
         if area.height >= self.height(area.width).max(ROW)
             && let Some(places) = self.places(area.width)
         {

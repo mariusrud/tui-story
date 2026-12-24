@@ -7,10 +7,11 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 use super::meters::filled;
-use super::{NONE, Tones, UNKNOWN, cells, cut};
+use super::{NONE, Tones, UNKNOWN, cells, cut, cut_figure, known, sum, word};
 
 /// What a column holds, by which it is aligned and given room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Kind {
     /// A mark of one cell, which has to tell by its shape what it tells by its colour.
     Status,
@@ -44,6 +45,7 @@ impl Column {
 
 /// What a row has in one column.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub enum Cell<'a> {
     /// The row has no such thing.
     #[default]
@@ -71,7 +73,8 @@ impl<'a> Cell<'a> {
 /// Rows of properties, a line each, in columns that share out the width and give way where it is short.
 ///
 /// Which row is chosen is not its matter: [`crate::list::draw_lines`] draws [`Rows::lines`] with the cursor of a
-/// [`crate::list::List`]. As a widget it draws the first rows, and how many more there are.
+/// [`crate::list::List`]. As a widget it draws the first rows, and where it has two lines or more,
+/// the last says how many others there are.
 #[derive(Debug, Clone)]
 pub struct Rows<'a> {
     columns: Vec<Column>,
@@ -82,7 +85,15 @@ pub struct Rows<'a> {
 impl<'a> Rows<'a> {
     /// The columns in their order, and for each row a cell for each of them.
     pub fn new(columns: impl Into<Vec<Column>>, rows: impl Into<Option<Vec<Vec<Cell<'a>>>>>) -> Self {
-        Rows { columns: columns.into(), rows: rows.into(), tones: Tones::default() }
+        let mut rows = rows.into();
+        for cell in rows.iter_mut().flatten().flatten() {
+            if let Cell::Bar(amount, _) | Cell::Meter(amount, _) = cell
+                && known(*amount).is_none()
+            {
+                *cell = Cell::Unknown;
+            }
+        }
+        Rows { columns: columns.into(), rows, tones: Tones::default() }
     }
 
     pub fn tones(mut self, tones: Tones) -> Self {
@@ -100,12 +111,12 @@ impl<'a> Rows<'a> {
         let mut kept: Vec<usize> = (0..self.columns.len()).collect();
         let is_status = |nth: usize| self.columns[nth].kind == Kind::Status;
         let gaps = |kept: &[usize]| kept.len().saturating_sub(1) as u16 * GAP;
-        while kept.len() > 1 && kept.iter().map(|nth| rooms[*nth].0).sum::<u16>() + gaps(&kept) > width {
+        while kept.len() > 1 && sum(kept.iter().map(|nth| rooms[*nth].0)).saturating_add(gaps(&kept)) > width {
             let first = (0..kept.len()).min_by_key(|at| (self.columns[kept[*at]].rank, std::cmp::Reverse(*at)));
             kept.remove(first.unwrap_or(0));
         }
         let mut wide: Vec<u16> = rooms.iter().map(|room| room.0).collect();
-        let mut spare = width.saturating_sub(kept.iter().map(|nth| wide[*nth]).sum::<u16>() + gaps(&kept));
+        let mut spare = width.saturating_sub(sum(kept.iter().map(|nth| wide[*nth])).saturating_add(gaps(&kept)));
         let order = |nth: &usize| match self.columns[*nth].kind {
             Kind::Slots => 0,
             Kind::Text => 2,
@@ -164,9 +175,9 @@ impl<'a> Rows<'a> {
 
     /// Each row as a line `width` wide. Without rows one line says so, or that they aren't known.
     pub fn lines(&self, width: u16) -> Vec<Line<'static>> {
-        let Some(rows) = &self.rows else { return vec![Line::styled(UNKNOWN, self.tones.unknown)] };
+        let Some(rows) = &self.rows else { return vec![Line::styled(word(UNKNOWN, width), self.tones.unknown)] };
         if rows.is_empty() {
-            return vec![Line::styled(NONE, self.tones.dim)];
+            return vec![Line::styled(word(NONE, width), self.tones.dim)];
         }
         let places = self.places(width);
         let widest = |nth: usize| self.cells(nth).map(Cell::width).max().unwrap_or(0);
@@ -184,11 +195,11 @@ impl<'a> Rows<'a> {
             let mut x = 0;
             for (nth, place, widest, longest) in &columns {
                 let wide = place.end - place.start;
-                let said =
-                    row.get(*nth).map_or_else(Vec::new, |cell| self.drawn(cell, wide, *widest <= wide, *longest));
+                let is_figure = matches!(self.columns[*nth].kind, Kind::Amount | Kind::Time);
+                let drawn = |cell| self.drawn(cell, wide, (is_figure, *widest <= wide), *longest);
+                let said = row.get(*nth).map_or_else(Vec::new, drawn);
                 let used = said.iter().map(|span| span.width() as u16).sum::<u16>();
-                let is_right = matches!(self.columns[*nth].kind, Kind::Amount | Kind::Time);
-                let before = place.start.saturating_sub(x) + if is_right { wide.saturating_sub(used) } else { 0 };
+                let before = place.start.saturating_sub(x) + if is_figure { wide.saturating_sub(used) } else { 0 };
                 spans.push(Span::raw(" ".repeat(before.into())));
                 spans.extend(said);
                 x += before + used;
@@ -198,18 +209,21 @@ impl<'a> Rows<'a> {
         rows.iter().map(line).collect()
     }
 
-    fn drawn(&self, cell: &Cell, wide: u16, is_whole: bool, longest: f64) -> Vec<Span<'static>> {
+    fn drawn(&self, cell: &Cell, wide: u16, (is_figure, is_whole): (bool, bool), longest: f64) -> Vec<Span<'static>> {
         let Tones { text, faint, unknown, .. } = self.tones;
         match cell {
             Cell::Nothing => Vec::new(),
-            Cell::Unknown => vec![Span::styled(if wide < cells(UNKNOWN) { "?" } else { UNKNOWN }, unknown)],
-            Cell::Said(said) => vec![Span::styled(cut(&said.content, wide), text.patch(said.style))],
+            Cell::Unknown => vec![Span::styled(word(UNKNOWN, wide), unknown)],
+            Cell::Said(said) => {
+                let short = if is_figure { cut_figure(&said.content, wide) } else { cut(&said.content, wide) };
+                vec![Span::styled(short, text.patch(said.style))]
+            }
             Cell::Slots { style, .. } => {
-                let said = if is_whole { cell.squares() } else { cell.number() };
+                let said = if is_whole { cell.squares() } else { cut_figure(&cell.number(), wide) };
                 vec![Span::styled(said, *style)]
             }
             Cell::Bar(amount, style) => {
-                let filled = (amount.max(0.0) / longest.max(f64::MIN_POSITIVE) * f64::from(wide)).ceil() as usize;
+                let filled = (amount / longest.max(f64::MIN_POSITIVE) * f64::from(wide)).ceil() as usize;
                 vec![Span::styled("■".repeat(filled), *style)]
             }
             Cell::Meter(share, style) => {

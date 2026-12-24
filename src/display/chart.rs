@@ -4,14 +4,14 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
 
-use super::{Pen, Tones, UNKNOWN, cells};
+use super::{NONE, Pen, Tones, UNKNOWN, cells, known, sum, word};
 
 /// An amount for each step of time as columns, the newest at the right. As high as its place: one line of it is columns
 /// alone, without scale and ends.
 #[derive(Debug, Clone)]
 pub struct Chart<'a> {
     steps: Vec<Option<f64>>,
-    part: Option<(Vec<f64>, Style)>,
+    part: Option<(Vec<Option<f64>>, Style)>,
     full: Option<(f64, Style)>,
     spread: bool,
     ends: Option<(Line<'a>, Line<'a>)>,
@@ -22,21 +22,22 @@ impl<'a> Chart<'a> {
     /// The oldest first, however long a step is. A step that isn't known is dotted, one of nothing has a foot. Where not
     /// all have room, the oldest go.
     pub fn new(steps: impl IntoIterator<Item = Option<f64>>) -> Self {
-        let steps = steps.into_iter().collect();
+        let steps = steps.into_iter().map(known).collect();
         Chart { steps, part: None, full: None, spread: false, ends: None, tones: Tones::default() }
     }
 
-    /// How much of each step is of another kind (the failed of the runs), at the foot of its column. However little, it
+    /// How much of each step is of another kind (the failed of the runs), at the foot of its column, or `?` for a step where
+    /// that isn't known or not given. However little, it
     /// shows, so where both kinds share a cell the column reaches the top of that cell.
-    pub fn part(mut self, part: impl IntoIterator<Item = f64>, style: Style) -> Self {
-        self.part = Some((part.into_iter().collect(), style));
+    pub fn part(mut self, part: impl IntoIterator<Item = impl Into<Option<f64>>>, style: Style) -> Self {
+        self.part = Some((part.into_iter().map(known).collect(), style));
         self
     }
 
-    /// A line where it is full, and the style of what goes beyond. The scale is then twice full, up to four times where a
+    /// A line where it is full, and the style of what goes beyond (`▲` in a chart of one line without colour). The scale is then twice full, up to four times where a
     /// column is that high.
     pub fn full(mut self, at: f64, beyond: Style) -> Self {
-        self.full = (at > 0.0).then_some((at, beyond));
+        self.full = (at > 0.0 && at.is_finite()).then_some((at, beyond));
         self
     }
 
@@ -46,7 +47,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// What stands under the oldest and the newest step. Where both don't fit, the newest's gives way.
+    /// What stands under the oldest and the newest step. The oldest's goes with its step where not all have room
+    /// ([`Chart::shown`]). Where both don't fit, the newest's gives way.
     pub fn ends(mut self, oldest: impl Into<Line<'a>>, newest: impl Into<Line<'a>>) -> Self {
         self.ends = Some((oldest.into(), newest.into()));
         self
@@ -55,6 +57,33 @@ impl<'a> Chart<'a> {
     pub fn tones(mut self, tones: Tones) -> Self {
         self.tones = tones;
         self
+    }
+
+    /// How many steps, the newest of all, have room in a chart `width` wide that has a scale. Given only those, a chart is
+    /// whole, and an app can say how far back it goes.
+    pub fn shown(&self, width: u16) -> usize {
+        self.side(width, true).1.into()
+    }
+
+    /// The width of the scale, and how many steps have room beside it.
+    fn side(&self, width: u16, may_scale: bool) -> (u16, u16) {
+        let count = self.steps.len().min(width.into()) as u16;
+        let widest = match self.full {
+            Some((full, _)) => (1..=4).map(|times| cells(&figure(full * f64::from(times)))).max().unwrap_or(0),
+            None => cells(&figure(self.peak(count))),
+        };
+        let has_scale = may_scale && self.is_known() && width >= sum([widest, 1, LEAST]);
+        let side = if has_scale { widest + 1 } else { 0 };
+        (side, count.min(width - side))
+    }
+
+    fn peak(&self, count: u16) -> f64 {
+        let shown = &self.steps[self.steps.len() - usize::from(count)..];
+        shown.iter().flatten().copied().fold(0.0, f64::max)
+    }
+
+    fn is_known(&self) -> bool {
+        self.steps.iter().any(Option::is_some)
     }
 
     /// The height it looks best at. It fills any.
@@ -111,7 +140,16 @@ impl Bar {
 }
 
 fn figure(value: f64) -> String {
-    if value >= 10.0 || value.fract() == 0.0 { format!("{value:.0}") } else { format!("{value:.1}") }
+    match value {
+        0.0 => "0".into(),
+        ..0.001 | 1e7.. => format!("{value:.1e}"),
+        ..1.0 => {
+            let places = (1.0 - value.log10().floor()) as usize;
+            format!("{value:.places$}").trim_end_matches('0').trim_end_matches('.').into()
+        }
+        _ if value >= 10.0 || value.fract() == 0.0 => format!("{value:.0}"),
+        _ => format!("{value:.1}"),
+    }
 }
 
 impl Widget for &Chart<'_> {
@@ -123,22 +161,15 @@ impl Widget for &Chart<'_> {
         let Tones { strong, dim, faint, unknown, .. } = self.tones;
         let ends = self.ends.as_ref().filter(|_| area.height > 1);
         let high = area.height - u16::from(ends.is_some());
-        let count = self.steps.len().min(area.width.into()) as u16;
-
-        let peak = |count: u16| {
-            let shown = &self.steps[self.steps.len() - usize::from(count)..];
-            shown.iter().flatten().copied().fold(0.0, f64::max)
-        };
-        let widest = match self.full {
-            Some((full, _)) => (1..=4).map(|times| cells(&figure(full * f64::from(times)))).max().unwrap_or(0),
-            None => cells(&figure(peak(count))),
-        };
-        let is_known = self.steps.iter().any(Option::is_some);
-        let has_scale = high > 1 && is_known && area.width >= widest + 1 + LEAST;
-        let side = if has_scale { widest + 1 } else { 0 };
+        if self.steps.is_empty() {
+            pen.put(0, 0, word(NONE, area.width), dim);
+            return;
+        }
+        let is_known = self.is_known();
+        let (side, count) = self.side(area.width, high > 1);
+        let has_scale = side > 0;
         let wide = area.width - side;
-        let count = count.min(wide);
-        let peak = peak(count);
+        let peak = self.peak(count);
         let top = match self.full {
             Some((full, _)) => full * (peak / full).ceil().clamp(2.0, 4.0),
             None if peak > 0.0 => peak,
@@ -153,7 +184,7 @@ impl Widget for &Chart<'_> {
         let eighths = |value: f64| ((value / top * steps).ceil() as u32).min(u32::from(high) * 8);
         let full = self.full.map(|(full, _)| (full / top * steps).round() as u32);
         if !is_known {
-            pen.put(0, 0, UNKNOWN, unknown);
+            pen.put(0, 0, word(UNKNOWN, area.width), unknown);
         }
         if has_scale {
             let line = full.map(|full| (high - 1 - (full / 8) as u16, full % 8));
@@ -185,8 +216,9 @@ impl Widget for &Chart<'_> {
                 pen.put(x, high - 1, &EIGHTHS[1].repeat(cells), faint);
                 continue;
             }
-            let part = self.part.as_ref().and_then(|(part, style)| Some((*part.get(nth)?, *style)));
-            let (part, part_style) = part.filter(|(part, _)| *part > 0.0).unwrap_or((0.0, dim));
+            let part = self.part.as_ref().map(|(part, style)| (part.get(nth).copied().flatten(), *style));
+            let is_part_unknown = matches!(part, Some((None, _)));
+            let (part, part_style) = part.map_or((0.0, dim), |(part, style)| (part.unwrap_or(0.0), style));
             let beyond = self.full.filter(|(full, _)| value > *full).map(|(_, style)| style);
             let top = eighths(value).max(2);
             let bar = Bar {
@@ -199,6 +231,12 @@ impl Widget for &Chart<'_> {
                 let Some((glyph, style)) = bar.cell(u32::from(row) * 8) else { break };
                 pen.put(x, high - 1 - row, &glyph.repeat(cells), style);
             }
+            if is_part_unknown {
+                let y = if top > 8 { high - 1 } else { high.saturating_sub(2) };
+                pen.put(x, y, &"?".repeat(cells), unknown);
+            } else if let Some(style) = beyond.filter(|style| high == 1 && style.fg.is_none()) {
+                pen.put(x, 0, &"▲".repeat(cells), style);
+            }
         }
         if let Some((oldest, newest)) = ends {
             let from = if self.spread { from } else { 0 };
@@ -207,8 +245,11 @@ impl Widget for &Chart<'_> {
                 let place = Rect::new(area.x + x, area.y + high, cells, 1).intersection(pen.buf.area);
                 line.clone().style(dim.patch(line.style)).render(place, pen.buf);
             };
-            put(from, oldest, left.min(area.width - from));
-            if from + left + 1 + wide <= right {
+            let is_whole = usize::from(count) == self.steps.len();
+            if is_whole {
+                put(from, oldest, left.min(area.width - from));
+            }
+            if wide <= right && (!is_whole || sum([from, left, 1, wide]) <= right) {
                 put(right - wide, newest, wide);
             }
         }

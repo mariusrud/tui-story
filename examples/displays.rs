@@ -88,11 +88,13 @@ impl Gallery {
 
     fn charts(&self) -> Vec<Shown> {
         let wave = |nth: u32| f64::from(nth * 7 % 11) * 0.7 + if nth % 23 > 18 { 14.0 } else { 1.0 };
-        let load = Chart::new((0..70).map(|nth| (nth != 40).then(|| wave(nth))));
-        let load = load.full(12.0, self.colour(Color::Yellow)).ends("Load 4.5   full at 12", "last 11 min");
-        let runs = [Some(41.0), Some(0.0), Some(63.0), Some(18.0)];
+        let steps: Vec<_> = (0..90).map(|nth| (nth != 60).then(|| wave(nth))).collect();
+        let full = |steps: &[Option<f64>]| Chart::new(steps.to_vec()).full(12.0, self.colour(Color::Yellow));
+        let shown = full(&steps).shown(self.width);
+        let load = full(&steps[steps.len() - shown..]).ends("Load 4.5   full at 12", format!("last {} min", shown / 6));
+        let runs = [Some(0.0), Some(41.0), Some(63.0), Some(18.0)];
         let days = Chart::new([None; 26].into_iter().chain(runs)).spread().ends("25 Nov", "today");
-        let failed = [0.0; 26].into_iter().chain([3.0, 0.0, 21.0, 1.0]);
+        let failed = [None; 27].into_iter().chain([Some(3.0), Some(21.0), None]);
         vec![
             shown!(self, '4', "Load, each 10 s", load),
             shown!(self, '4', "Runs a day, and the failed of them", days.part(failed, self.colour(Color::Red))),

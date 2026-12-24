@@ -295,3 +295,91 @@ fn a_place_without_cells_or_beyond_the_screen_is_no_trouble() {
         }
     }
 }
+
+#[test]
+fn what_is_not_a_finite_amount_of_nothing_or_more_is_not_known() {
+    let part = |name, size: f64| Part::new(name, "x", size);
+    shows(&Parts::new([part("a", 5.0), part("b", -5.0)]), (20, 2), &["████████████████████", "■ a x   ■ b x"]);
+    let odd = Parts::new([part("a", f64::NAN), part("b", 90.0), part("c", 1.0), part("d", f64::INFINITY)]);
+    assert!(drawn(&odd, 40, 2).text().starts_with(&["█".repeat(38), "█".into()].join(" ")));
+
+    let steps = [f64::NAN, -5.0, 0.0, f64::INFINITY, 10.0].map(Some);
+    shows(&Chart::new(steps), (5, 2), &["    █", "··▁·█"]);
+
+    for share in [f64::NAN, f64::INFINITY, -1.0] {
+        let meter = Meters::new([Meter::new("CPU", "?", share)]);
+        assert!(!drawn(&meter, 20, 2).text().contains(['▪', '▫']), "{share}");
+    }
+    let row = |name, amount, share| vec![Cell::said(name), Cell::Bar(amount, NONE), Cell::Meter(share, NONE)];
+    let columns = [Kind::Text, Kind::Bar, Kind::Meter].map(|kind| Column::new(kind, 0));
+    let rows = vec![row("alpha", f64::INFINITY, f64::NAN), row("beta", 2.0, 0.0)];
+    let lines = ["alpha         not known   not known", "beta          ■■■■■■■■■■  ▫▫▫▫▫▫▫▫▫▫"];
+    shows(&Rows::new(columns, rows), (36, 2), &lines);
+}
+
+#[test]
+fn a_figure_is_whole_or_not_there() {
+    shows(&Number::new(1500, "tickets"), (3, 1), &["…"]);
+    shows(&Number::new(4, "free").of(1500), (8, 1), &["4 of…"]);
+    shows(&Meters::new([Meter::new("CPU", "1.8 of 40", 0.5)]), (11, 1), &["CPU 1.8 of…"]);
+    let row = |kind, cell| Rows::new([Column::new(kind, 0)], vec![vec![cell]]);
+    shows(&row(Kind::Slots, Cell::Slots { full: 12, hollow: 12, style: NONE }), (4, 1), &["…"]);
+    shows(&row(Kind::Amount, Cell::said("$15.20")), (4, 1), &["   …"]);
+    shows(&Chart::new([Some(0.04)]), (20, 2), &["0.04               █", "                   █"]);
+}
+
+#[test]
+fn what_has_no_room_is_counted() {
+    let nine = Parts::new((0..9).map(|nth| Part::new(format!("p{nth}"), "x", 1.0)));
+    assert_eq!(nine.height(6), 9);
+    shows(&nine, (6, 2), &["■ p0 x", "+8"]);
+    shows(&nine, (6, 1), &["+9"]);
+
+    let disk = Meter::new("Disk", "1 GB free", 0.99).style(RED);
+    let all = || [Meter::new("CPU", "45%", 0.4), Meter::new("Memory", "21/36 GB", 0.5), disk.clone()];
+    shows(&Meters::new(all()), (27, 1), &["CPU 45%  Disk 1 GB free  +1"]);
+    shows(&Meters::new(all()), (20, 1), &["Disk 1 GB free  +2"]);
+    let long = "x".repeat(5000);
+    drawn(&Meters::new((0..8).map(|_| Meter::new(&*long, &*long, 0.5))), 40, 1);
+}
+
+#[test]
+fn every_holder_is_drawn_though_the_size_is_smaller() {
+    let all = Slots::new(4, 1, [Held::new("alpha", 4, NONE), Held::new("beta", 3, NONE)]);
+    shows(&all, (60, 3), &["███ ███ ███ ███ ▓▓▓ ▓▓▓ ▓▓▓", "▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀", "alpha           beta"]);
+    shows(&all, (60, 1), &["▪▪▪▪ ■■■"]);
+}
+
+#[test]
+fn a_chart_that_is_cut_says_nothing_of_the_step_that_went() {
+    let steps = |count: u32| (0..count).map(|nth| Some(f64::from(nth)));
+    let chart = |count| Chart::new(steps(count)).ends("oldest", "today");
+    let ends = |count| drawn(&chart(count), 20, 4).text().lines().last().unwrap().trim_end().to_string();
+    assert_eq!(chart(30).shown(20), 17);
+    assert_eq!(ends(30), "               today");
+    assert_eq!(ends(17), "oldest         today");
+}
+
+#[test]
+fn the_part_of_a_step_can_be_unknown() {
+    let runs = Chart::new([Some(40.0), Some(5.0), Some(40.0), Some(0.0)]).part([Some(20.0), None], NONE);
+    shows(&runs, (4, 3), &["█ █", "▒?█", "▒▃?▁"]);
+    shows(&Chart::new([Some(8.0)]).part([None], NONE), (1, 1), &["?"]);
+}
+
+#[test]
+fn nothing_and_not_known_are_said_alike_by_all() {
+    shows(&Meters::new([]), (9, 1), &["none"]);
+    shows(&Slots::new(0, 0, []), (9, 1), &["none"]);
+    shows(&Chart::new([]), (9, 1), &["none"]);
+    shows(&Parts::new([]), (3, 1), &["-"]);
+    shows(&Parts::unknown(), (9, 2), &["not known", ""]);
+    shows(&Chart::new([None]), (3, 1), &["?"]);
+    shows(&Rows::new([], None), (3, 1), &["?"]);
+    shows(&Number::new(None, "runners free"), (12, 1), &["? runners f…"]);
+}
+
+#[test]
+fn one_line_of_a_chart_marks_what_is_beyond_full_without_colour() {
+    shows(&Chart::new([Some(3.0), Some(30.0)]).full(12.0, NONE), (2, 1), &["▂▲"]);
+}

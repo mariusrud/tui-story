@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Widget;
 
-use super::{Pen, Tones, cells, cut};
+use super::{NONE, Pen, Tones, cells, cut, cut_figure, known, sum, word};
 
 /// An amount out of so much.
 #[derive(Debug, Clone)]
@@ -17,10 +17,10 @@ pub struct Meter<'a> {
 }
 
 impl<'a> Meter<'a> {
-    /// `said` is the amount in words ("21/36 GB"), `share` how much of the whole it is, up to 1. Without a share there is
-    /// no bar: `said` has to say why ("not known").
+    /// `said` is the amount in words ("21/36 GB"), `share` how much of the whole it is, up to 1. One above 1 is full.
+    /// Without a share there is no bar: `said` has to say why ("not known").
     pub fn new(name: impl Into<Cow<'a, str>>, said: impl Into<Cow<'a, str>>, share: impl Into<Option<f64>>) -> Self {
-        Meter { name: name.into(), said: said.into(), share: share.into(), style: None }
+        Meter { name: name.into(), said: said.into(), share: known(share), style: None }
     }
 
     /// A style for the amount and the filled part of its bar, as for one that runs short.
@@ -32,6 +32,7 @@ impl<'a> Meter<'a> {
 
 /// How [`Meters`] stand.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Stand {
     /// As many in a row as have room, else one under the other.
     #[default]
@@ -42,7 +43,7 @@ pub enum Stand {
 }
 
 /// Any number of meters, in line with each other. In a low place they share one line, where the bars give way first and then
-/// whole meters.
+/// whole meters, those with a style of their own last.
 #[derive(Debug, Clone)]
 pub struct Meters<'a> {
     all: Vec<Meter<'a>>,
@@ -101,11 +102,39 @@ impl<'a> Meters<'a> {
         let said = self.all.iter().map(|one| cells(&one.said)).max().unwrap_or(0);
         (name, said, name + said + 2)
     }
+
+    /// Those that one line has room for, by their place, and what counts the others.
+    fn in_line(&self, width: u16) -> (Vec<usize>, String) {
+        let count = self.all.len();
+        let wide = |shown: &[usize]| sum(shown.iter().map(|nth| self.all[*nth].words().saturating_add(2)));
+        let more = |shown: usize| if shown < count { format!("+{}", count - shown) } else { String::new() };
+        let fits = |shown: &[usize]| {
+            let more = cells(&more(shown.len()));
+            wide(shown).saturating_add(more) <= if more > 0 { width } else { width.saturating_add(2) }
+        };
+        let mut shown: Vec<usize> = (0..count).collect();
+        if !fits(&shown) {
+            shown.sort_by_key(|nth| self.all[*nth].style.is_none());
+            let order = std::mem::take(&mut shown);
+            for nth in &order {
+                shown.push(*nth);
+                if !fits(&shown) {
+                    shown.pop();
+                }
+            }
+            if shown.is_empty() {
+                shown.push(order[0]);
+            }
+            shown.sort_unstable();
+        }
+        let more = more(shown.len());
+        (shown, more)
+    }
 }
 
 impl Meter<'_> {
     fn words(&self) -> u16 {
-        cells(&self.name) + 1 + cells(&self.said)
+        sum([cells(&self.name), 1, cells(&self.said)])
     }
 }
 
@@ -122,6 +151,7 @@ const BAR: u16 = 10;
 const LEAST_BAR: u16 = 4;
 const SHORT_BAR: u16 = 5;
 const APART: u16 = 3;
+const LEAST_NAME: u16 = 4;
 
 /// How many squares of `wide` are full.
 pub(super) fn filled(share: f64, wide: u16) -> u16 {
@@ -140,47 +170,53 @@ impl Widget for &Meters<'_> {
             let x = pen.put(x, y, &"▪".repeat(full.into()), one.style.unwrap_or(dim));
             pen.put(x, y, &"▫".repeat((wide - full).into()), faint);
         };
-        let form = self.form(area.width, area.height);
-        let (said_x, _, bar_x) = self.columns();
-        let words: u16 = self.all.iter().map(|one| one.words() + 2).sum();
-        let has_bars = words + (SHORT_BAR + 1) * self.all.len() as u16 <= area.width + 2;
-        let mut next = 0;
-        for (nth, one) in (0..).zip(&self.all) {
-            let (each, high) = match form {
-                Form::Under(each) => (each, 3),
-                Form::Beside(each) => (each, 1),
-                Form::Line => (1, 0),
-            };
-            let column = area.width / each;
-            let (x, y) = (nth % each * column, nth / each * high);
-            let mut put = |x: u16, from: u16| {
-                let room = |x: u16| (from + column).saturating_sub(x);
-                let after = pen.put(from, y, &cut(&one.name, room(from)), dim);
-                let x = x.max(after + 1);
-                pen.put(x, y, &cut(&one.said, room(x)), tone(one))
-            };
-            match form {
-                Form::Under(_) => {
-                    put(x, x);
-                    bar(&mut pen, x, y + 1, BAR.min(column), one);
-                }
-                Form::Beside(_) => {
-                    put(x + said_x, x);
-                    let apart = if each > 1 { APART } else { 0 };
-                    let room = column.saturating_sub(bar_x + apart).min(BAR);
-                    if room >= LEAST_BAR {
-                        bar(&mut pen, x + bar_x, y, room, one);
-                    }
-                }
-                Form::Line if next + one.words() <= area.width || nth == 0 => {
-                    next = put(next, next);
+        if self.all.is_empty() {
+            pen.put(0, 0, word(NONE, area.width), dim);
+            return;
+        }
+        let words = |pen: &mut Pen, (x, y): (u16, u16), said_x: u16, wide: u16, one: &Meter| {
+            let said = cells(&one.said);
+            let name = cut(&one.name, wide.saturating_sub(said + 1).max(wide.min(LEAST_NAME)));
+            let after = pen.put(x, y, &name, dim) + 1;
+            let said_x = said_x.min((x + wide).saturating_sub(said)).max(after);
+            pen.put(said_x, y, &cut_figure(&one.said, (x + wide).saturating_sub(said_x)), tone(one))
+        };
+        let (each, high) = match self.form(area.width, area.height) {
+            Form::Under(each) => (each, 3),
+            Form::Beside(each) => (each, 1),
+            Form::Line => {
+                let (shown, more) = self.in_line(area.width);
+                let bars = (SHORT_BAR + 1).saturating_mul(shown.len() as u16);
+                let wide = sum(shown.iter().map(|nth| self.all[*nth].words().saturating_add(2)));
+                let has_bars = more.is_empty() && wide.saturating_add(bars) <= area.width.saturating_add(2);
+                let end = area.width.saturating_sub(if more.is_empty() { 0 } else { cells(&more) + 1 });
+                let mut x = 0;
+                for one in shown.iter().map(|nth| &self.all[*nth]) {
+                    x = words(&mut pen, (x, 0), 0, end.saturating_sub(x), one);
                     if has_bars && one.share.is_some() {
-                        bar(&mut pen, next + 1, y, SHORT_BAR, one);
-                        next += SHORT_BAR + 1;
+                        bar(&mut pen, x + 1, 0, SHORT_BAR, one);
+                        x += SHORT_BAR + 1;
                     }
-                    next += 2;
+                    x += 2;
                 }
-                Form::Line => {}
+                pen.put(x.min(end + 1), 0, &more, dim);
+                return;
+            }
+        };
+        let (said_x, _, bar_x) = self.columns();
+        let column = area.width / each;
+        for (nth, one) in (0..).zip(&self.all) {
+            let (x, y) = (nth % each * column, nth / each * high);
+            if high > 1 {
+                words(&mut pen, (x, y), 0, column, one);
+                bar(&mut pen, x, y + 1, BAR.min(column), one);
+                continue;
+            }
+            let apart = if each > 1 { APART } else { 0 };
+            words(&mut pen, (x, y), x + said_x, column.saturating_sub(apart), one);
+            let room = column.saturating_sub(bar_x + apart).min(BAR);
+            if room >= LEAST_BAR {
+                bar(&mut pen, x + bar_x, y, room, one);
             }
         }
     }
