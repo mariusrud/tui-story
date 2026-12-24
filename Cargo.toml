@@ -10,12 +10,13 @@ name = "tui_story"
 
 [features]
 # The optional modules (src/lib.rs), all on by default; `--no-default-features` builds the core alone.
-default = ["keybar", "help", "menu", "dialog", "list"]
+default = ["keybar", "help", "menu", "dialog", "list", "displays"]
 keybar = []
 help = ["list"]
 menu = ["list"]
 dialog = []
 list = []
+displays = []
 # The generic test harness: apps take it as a dev-dependency feature.
 testing = ["dep:tempfile"]
 
@@ -30,3 +31,7 @@ unicode-width = "0.2"
 [dev-dependencies]
 # No default features here, so `--no-default-features` tests the core alone.
 tui-story = { path = ".", default-features = false, features = ["testing"] }
+
+[[example]]
+name = "displays"
+required-features = ["displays", "list"]

@@ -8,12 +8,14 @@
 //! The core is always built: the terminal guard, [`Field`], keys and the contract, the status line,
 //! natural sort, the path codec and the [`theme::Theme`] every default drawing takes. The optional
 //! modules sit behind Cargo features of the same name (all on by default): `keybar`, `help`, `menu`,
-//! `dialog` and `list`. Each keeps its state and keys apart from its default drawing, so an app may
+//! `dialog`, `list` and `displays` (the module [`display`]). Each keeps its state and keys apart from its default drawing, so an app may
 //! draw the state its own way (`docs/adr/2026-12-07_defaults-not-a-lock.md`).
 
 pub mod contract;
 #[cfg(feature = "dialog")]
 pub mod dialog;
+#[cfg(feature = "displays")]
+pub mod display;
 #[cfg(any(feature = "help", feature = "menu", feature = "dialog"))]
 pub mod draw;
 pub mod field;
