@@ -325,6 +325,7 @@ fn cmd_a_selects_the_whole_field() {
     assert_eq!(f.selected(), "abcd");
 }
 
+#[cfg(any(feature = "help", feature = "menu", feature = "dialog"))]
 #[test]
 fn the_drawn_field_shows_its_selection_in_the_selected_style() {
     use tui_story::ratatui::style::Style;
