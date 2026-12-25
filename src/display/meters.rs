@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Widget;
 
-use super::{NONE, Pen, Tones, cells, cut, cut_figure, known, sum, word};
+use super::{MOST, NONE, Pen, Tones, cells, cut, cut_figure, known, sum, word};
 
 /// An amount out of so much.
 #[derive(Debug, Clone)]
@@ -14,13 +14,14 @@ pub struct Meter<'a> {
     said: Cow<'a, str>,
     share: Option<f64>,
     style: Option<Style>,
+    most: u16,
 }
 
 impl<'a> Meter<'a> {
     /// `said` is the amount in words ("21/36 GB"), `share` how much of the whole it is, up to 1. One above 1 is full.
     /// Without a share there is no bar: `said` has to say why ("not known").
     pub fn new(name: impl Into<Cow<'a, str>>, said: impl Into<Cow<'a, str>>, share: impl Into<Option<f64>>) -> Self {
-        Meter { name: name.into(), said: said.into(), share: known(share), style: None }
+        Meter { name: name.into(), said: said.into(), share: known(share), style: None, most: 0 }
     }
 
     /// A style for the amount and the filled part of its bar, as for one that runs short.
@@ -48,16 +49,30 @@ pub enum Stand {
 pub struct Meters<'a> {
     all: Vec<Meter<'a>>,
     stand: Stand,
+    widths: Vec<(Cow<'a, str>, u16)>,
     tones: Tones,
 }
 
 impl<'a> Meters<'a> {
     pub fn new(all: impl IntoIterator<Item = Meter<'a>>) -> Self {
-        Meters { all: all.into_iter().collect(), stand: Stand::default(), tones: Tones::default() }
+        let all = all.into_iter().collect();
+        Meters { all, stand: Stand::default(), widths: Vec::new(), tones: Tones::default() }
     }
 
     pub fn stand(mut self, stand: Stand) -> Self {
         self.stand = stand;
+        self
+    }
+
+    /// The most cells that the amount of each meter takes, by the meter's name ("not known" counts too), so that nothing
+    /// moves while the amounts change. Several sets with the same widths, one under the other, stand in the same columns,
+    /// also where one of them lacks some of the meters: all in one line where that has room, evenly or as near to each other
+    /// as it takes. For that each set has its meters in the order of the widths, and none that they don't name.
+    pub fn widths(mut self, widths: impl IntoIterator<Item = (impl Into<Cow<'a, str>>, u16)>) -> Self {
+        self.widths = widths.into_iter().map(|(name, most)| (name.into(), most.min(MOST as u16))).collect();
+        for one in &mut self.all {
+            one.most = self.widths.iter().find(|(name, _)| *name == one.name).map_or(0, |(_, most)| *most);
+        }
         self
     }
 
@@ -75,6 +90,7 @@ impl<'a> Meters<'a> {
         match form {
             Form::Under(each) => (rows(each) * 3).saturating_sub(1),
             Form::Beside(each) => rows(each),
+            Form::Columns => 2,
             Form::Line => 1,
         }
     }
@@ -92,6 +108,9 @@ impl<'a> Meters<'a> {
             Stand::SideBySide => under.filter(|each| *each == count).map(Form::Under).collect(),
             Stand::Stacked => vec![Form::Beside(1)],
         };
+        if self.stand != Stand::Stacked && self.shared(width).is_some() {
+            forms.insert(0, Form::Columns);
+        }
         forms.retain(|form| self.rows(*form) <= height);
         forms.first().copied().unwrap_or(Form::Line)
     }
@@ -99,8 +118,26 @@ impl<'a> Meters<'a> {
     /// Where the amounts begin, how wide they are, and where the bars beside them begin.
     fn columns(&self) -> (u16, u16, u16) {
         let name = self.all.iter().map(|one| cells(&one.name)).max().unwrap_or(0).max(6) + 1;
-        let said = self.all.iter().map(|one| cells(&one.said)).max().unwrap_or(0);
+        let said = self.all.iter().map(Meter::said_cells).max().unwrap_or(0);
         (name, said, name + said + 2)
+    }
+
+    /// Where each meter begins and how wide it is, in the one line that all sets with the same widths share. None where that
+    /// has no room, or a meter no place in it.
+    fn shared(&self, width: u16) -> Option<Vec<(u16, u16)>> {
+        let wide = |(name, most): &(Cow<str>, u16)| sum([cells(name), 1, *most]).max(BAR);
+        let gaps = (self.widths.len() as u16).checked_sub(1).filter(|gaps| *gaps > 0 && !self.all.is_empty())?;
+        // One cell apart will do, as only amounts at their widest come that near to the next.
+        let apart = Some(width.checked_sub(sum(self.widths.iter().map(wide)))? / gaps).filter(|apart| *apart > 0)?;
+        let even = Some(width / (gaps + 1)).filter(|even| self.widths.iter().all(|one| wide(one) + 2 <= *even));
+        let mut next = 0_u16;
+        let mut columns = self.widths.iter().map(|one| {
+            let x = next;
+            next = x.saturating_add(even.unwrap_or(wide(one) + apart));
+            (&one.0, x, wide(one))
+        });
+        let places = self.all.iter().map(|one| columns.find(|(name, ..)| **name == one.name));
+        places.map(|place| place.map(|(_, x, wide)| (x, wide))).collect()
     }
 
     /// Those that one line has room for, by their place, and what counts the others.
@@ -134,7 +171,11 @@ impl<'a> Meters<'a> {
 
 impl Meter<'_> {
     fn words(&self) -> u16 {
-        sum([cells(&self.name), 1, cells(&self.said)])
+        sum([cells(&self.name), 1, self.said_cells()])
+    }
+
+    fn said_cells(&self) -> u16 {
+        cells(&self.said).max(self.most)
     }
 }
 
@@ -144,6 +185,8 @@ enum Form {
     Under(u16),
     /// So many to a row, each bar beside its amount.
     Beside(u16),
+    /// All in one row, in the columns of all sets with the same widths.
+    Columns,
     Line,
 }
 
@@ -175,15 +218,25 @@ impl Widget for &Meters<'_> {
             return;
         }
         let words = |pen: &mut Pen, (x, y): (u16, u16), said_x: u16, wide: u16, one: &Meter| {
-            let said = cells(&one.said);
+            let said = one.said_cells();
             let name = cut(&one.name, wide.saturating_sub(said + 1).max(wide.min(LEAST_NAME)));
             let after = pen.put(x, y, &name, dim) + 1;
             let said_x = said_x.min((x + wide).saturating_sub(said)).max(after);
             pen.put(said_x, y, &cut_figure(&one.said, (x + wide).saturating_sub(said_x)), tone(one))
         };
+        let under = |pen: &mut Pen, (x, y): (u16, u16), wide: u16, one: &Meter| {
+            words(pen, (x, y), 0, wide, one);
+            bar(pen, x, y + 1, BAR.min(wide), one);
+        };
         let (each, high) = match self.form(area.width, area.height) {
             Form::Under(each) => (each, 3),
             Form::Beside(each) => (each, 1),
+            Form::Columns => {
+                for (one, (x, wide)) in self.all.iter().zip(self.shared(area.width).unwrap_or_default()) {
+                    under(&mut pen, (x, 0), wide, one);
+                }
+                return;
+            }
             Form::Line => {
                 let (shown, more) = self.in_line(area.width);
                 let bars = (SHORT_BAR + 1).saturating_mul(shown.len() as u16);
@@ -193,6 +246,7 @@ impl Widget for &Meters<'_> {
                 let mut x = 0;
                 for one in shown.iter().map(|nth| &self.all[*nth]) {
                     x = words(&mut pen, (x, 0), 0, end.saturating_sub(x), one);
+                    x += one.said_cells() - cells(&one.said);
                     if has_bars && one.share.is_some() {
                         bar(&mut pen, x + 1, 0, SHORT_BAR, one);
                         x += SHORT_BAR + 1;
@@ -208,8 +262,7 @@ impl Widget for &Meters<'_> {
         for (nth, one) in (0..).zip(&self.all) {
             let (x, y) = (nth % each * column, nth / each * high);
             if high > 1 {
-                words(&mut pen, (x, y), 0, column, one);
-                bar(&mut pen, x, y + 1, BAR.min(column), one);
+                under(&mut pen, (x, y), column, one);
                 continue;
             }
             let apart = if each > 1 { APART } else { 0 };

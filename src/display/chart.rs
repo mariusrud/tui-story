@@ -13,7 +13,8 @@ pub struct Chart<'a> {
     steps: Vec<Option<f64>>,
     part: Option<(Vec<Option<f64>>, Style)>,
     full: Option<(f64, Style)>,
-    spread: bool,
+    follow: bool,
+    shape: Shape,
     ends: Option<(Line<'a>, Line<'a>)>,
     tones: Tones,
 }
@@ -23,7 +24,7 @@ impl<'a> Chart<'a> {
     /// all have room, the oldest go.
     pub fn new(steps: impl IntoIterator<Item = Option<f64>>) -> Self {
         let steps = steps.into_iter().map(known).collect();
-        Chart { steps, part: None, full: None, spread: false, ends: None, tones: Tones::default() }
+        Chart { steps, part: None, full: None, follow: false, shape: Shape::Cells, ends: None, tones: Tones::default() }
     }
 
     /// How much of each step is of another kind (the failed of the runs), at the foot of its column, or `?` for a step where
@@ -35,7 +36,7 @@ impl<'a> Chart<'a> {
     }
 
     /// A line where it is full, and the style of what goes beyond (`▲` in a chart of one line without colour). The scale is then twice full, up to four times where a
-    /// column is that high.
+    /// column is that high, or beyond with [`Chart::follow`].
     pub fn full(mut self, at: f64, beyond: Style) -> Self {
         self.full = (at > 0.0 && at.is_finite()).then_some((at, beyond));
         self
@@ -44,8 +45,35 @@ impl<'a> Chart<'a> {
     /// Shares the width out among the steps, which otherwise take a cell each: columns of one width, and what is left over
     /// in the gaps. Where not each gap has a cell there are none.
     pub fn spread(mut self) -> Self {
-        self.spread = true;
+        self.shape = Shape::Spread;
         self
+    }
+
+    /// Fills the width from the first step on: until there is a step for each cell, each is as wide as the others, to within a
+    /// cell, and without gaps ([`Chart::columns`]). Of this and [`Chart::spread`] the last one holds.
+    pub fn fill(mut self) -> Self {
+        self.shape = Shape::Fill;
+        self
+    }
+
+    /// Lets the scale of a chart with a [`Chart::full`] go as high as its peak ([`Chart::top`]), where it otherwise ends at
+    /// four times full.
+    pub fn follow(mut self) -> Self {
+        self.follow = true;
+        self
+    }
+
+    /// For an app that draws a chart of its own as [`Chart::fill`] does: how many steps before the newest each column shows,
+    /// from the right, where `count` steps share `width` columns.
+    pub fn columns(width: u16, count: usize) -> impl Iterator<Item = usize> {
+        let (all, count) = (usize::from(width), count.min(width.into()));
+        (0..if count > 0 { all } else { 0 }).map(move |column| count - 1 - (all - 1 - column) * count / all)
+    }
+
+    /// For an app that draws a chart of its own as [`Chart::follow`] does: how many times full the top of the scale is, for a
+    /// peak so many times full. It is 2, 3, 4, 6, 8, 12 and so on, so that a peak that climbs seldom changes the scale.
+    pub fn top(peak: f64) -> u32 {
+        tops().find(|top| f64::from(*top) >= peak).unwrap_or(MOST)
     }
 
     /// What stands under the oldest and the newest step. The oldest's goes with its step where not all have room
@@ -70,7 +98,11 @@ impl<'a> Chart<'a> {
     fn side(&self, width: u16, may_scale: bool) -> (u16, u16) {
         let count = self.steps.len().min(width.into()) as u16;
         let widest = match self.full {
-            Some((full, _)) => (1..=4).map(|times| cells(&figure(full * f64::from(times)))).max().unwrap_or(0),
+            Some((full, _)) => {
+                let most = if self.follow { Chart::top(self.peak(count) / full).max(4) } else { 4 };
+                let times = [1].into_iter().chain(tops().take_while(|top| *top <= most));
+                times.map(|times| cells(&figure(full * f64::from(times)))).max().unwrap_or(0)
+            }
             None => cells(&figure(self.peak(count))),
         };
         let has_scale = may_scale && self.is_known() && width >= sum([widest, 1, LEAST]);
@@ -91,6 +123,22 @@ impl<'a> Chart<'a> {
     pub fn height(&self, _width: u16) -> u16 {
         6 + u16::from(self.ends.is_some())
     }
+}
+
+/// How the steps share the width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+    /// A cell each.
+    Cells,
+    Spread,
+    Fill,
+}
+
+/// The most times full that a scale goes to.
+const MOST: u32 = 1 << 20;
+
+fn tops() -> impl Iterator<Item = u32> {
+    (1..=20).flat_map(|power| [1 << power, 3 << (power - 1)]).take_while(|top| *top <= MOST)
 }
 
 /// Eighths of a cell, from nothing to all of it.
@@ -172,17 +220,26 @@ impl Widget for &Chart<'_> {
         let wide = area.width - side;
         let peak = self.peak(count);
         let top = match self.full {
+            Some((full, _)) if self.follow => full * f64::from(Chart::top(peak / full)),
             Some((full, _)) => full * (peak / full).ceil().clamp(2.0, 4.0),
             None if peak > 0.0 => peak,
             None => 1.0,
         };
         let (from, right) = (side, area.width);
-        let bar = if self.spread { ((wide + 1) / count.max(1)).saturating_sub(1) } else { 0 };
-        let cells = bar.max(1);
-        // By how many steps from the newest, which stands at the right edge.
+        let filled: Vec<usize> = match self.shape {
+            Shape::Fill => Chart::columns(wide, count.into()).collect(),
+            _ => Vec::new(),
+        };
+        let bar = if self.shape == Shape::Spread { ((wide + 1) / count.max(1)).saturating_sub(1) } else { 0 };
+        // Where a step begins and how wide it is, by how many steps from the newest, which stands at the right edge.
         let place = |back: u16| match bar {
-            0 => right - 1 - back,
-            _ => right - bar - (u32::from(back) * u32::from(wide - bar) / u32::from(count.max(2) - 1)) as u16,
+            _ if self.shape == Shape::Fill => {
+                let before = |back: u16| filled.partition_point(|step| *step < usize::from(back)) as u16;
+                let end = before(back + 1);
+                (right - end, end - before(back))
+            }
+            0 => (right - 1 - back, 1),
+            _ => (right - bar - (u32::from(back) * u32::from(wide - bar) / u32::from(count.max(2) - 1)) as u16, bar),
         };
 
         let steps = f64::from(high) * 8.0;
@@ -209,7 +266,7 @@ impl Widget for &Chart<'_> {
         let first = self.steps.len() - usize::from(count);
         for (nth, step) in self.steps.iter().enumerate().skip(first) {
             let is_newest = nth + 1 == self.steps.len();
-            let x = place((self.steps.len() - nth - 1) as u16);
+            let (x, cells) = place((self.steps.len() - nth - 1) as u16);
             let cells = usize::from(cells);
             let Some(value) = *step else {
                 if is_known {
@@ -246,7 +303,7 @@ impl Widget for &Chart<'_> {
         if let Some((oldest, newest)) = ends {
             let (left, wide) = (oldest.width() as u16, newest.width() as u16);
             let room = right.saturating_sub(sum([left, 1, wide]));
-            let from = if self.spread && count > 0 { place(count - 1).min(room.max(from)) } else { 0 };
+            let from = if self.shape != Shape::Cells && count > 0 { place(count - 1).0.min(room.max(from)) } else { 0 };
             let mut put = |x: u16, line: &Line, cells: u16| {
                 let place = Rect::new(area.x + x, area.y + high, cells, 1).intersection(pen.buf.area);
                 line.clone().style(dim.patch(line.style)).render(place, pen.buf);

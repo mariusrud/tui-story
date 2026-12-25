@@ -91,6 +91,50 @@ fn a_meter_without_a_share_has_no_bar_and_an_alarm_colours_its_bar() {
     assert_eq!(cells.fg_of("Disk"), Some(Color::DarkGray));
 }
 
+#[test]
+fn sets_with_the_same_widths_stand_in_the_same_columns_and_nothing_moves() {
+    const WIDTHS: [(&str, u16); 4] = [("CPU", 4), ("Memory", 11), ("Disk", 11), ("Network", 14)];
+    let set = |all: &[(&'static str, &'static str)]| {
+        let all = all.iter().map(|(name, said)| Meter::new(*name, *said, (*name != "Network").then_some(0.5)));
+        Meters::new(all.collect::<Vec<_>>()).widths(WIDTHS)
+    };
+    let long =
+        set(&[("CPU", "100%"), ("Memory", "21.5/128 GB"), ("Disk", "999 GB free"), ("Network", "↓120 ↑118 MB/s")]);
+    let short = set(&[("CPU", "3%"), ("Memory", "4/8 GB"), ("Disk", "9 GB free"), ("Network", "↓1 ↑0 KB/s")]);
+    let some = set(&[("CPU", "3%"), ("Disk", "9 GB free")]);
+    let bars = "▪▪▪▪▪▫▫▫▫▫    ▪▪▪▪▪▫▫▫▫▫            ▪▪▪▪▪▫▫▫▫▫";
+    let near = "CPU 100%      Memory 21.5/128 GB    Disk 999 GB free    Network ↓120 ↑118 MB/s";
+    shows(&long, (79, 2), &[near, bars]);
+    shows(&short, (79, 2), &["CPU 3%        Memory 4/8 GB         Disk 9 GB free      Network ↓1 ↑0 KB/s", bars]);
+    shows(
+        &some,
+        (79, 2),
+        &["CPU 3%                              Disk 9 GB free", "▪▪▪▪▪▫▫▫▫▫                          ▪▪▪▪▪▫▫▫▫▫"],
+    );
+    let even = "CPU 3%                  Memory 4/8 GB           Disk 9 GB free          Network ↓1 ↑0 KB/s";
+    assert_eq!(drawn(&short, 96, 2).text().lines().next().unwrap().trim_end(), even);
+
+    let places = |set: &Meters, width, height| {
+        let text = drawn(set, width, height).text();
+        let at = |mark: &str| {
+            let found =
+                text.lines().enumerate().find_map(|(y, line)| Some((y, line[..line.find(mark)?].chars().count())));
+            found.unwrap_or_else(|| panic!("no {mark} at {width}\n{text}"))
+        };
+        (set.height(width), ["CPU", "Mem", "Disk", "Net", "▪"].map(at))
+    };
+    for width in 34..110 {
+        let height = long.height(width);
+        assert_eq!(places(&long, width, height), places(&short, width, height), "{width}");
+    }
+    let first = |width| drawn(&long, width, 2).text().lines().next().unwrap().contains("Network");
+    assert_eq!([69, 68].map(first), [true, false], "a cell apart will do");
+    assert_eq!(places(&long, 96, 1), places(&short, 96, 1));
+
+    let other = Meters::new([Meter::new("Fan", "3%", 0.5), Meter::new("CPU", "3%", 0.5)]).widths(WIDTHS);
+    shows(&other, (40, 2), &["Fan 3%              CPU 3%", "▪▪▪▪▪▫▫▫▫▫          ▪▪▪▪▪▫▫▫▫▫"]);
+}
+
 fn workers(style: Style) -> Slots<'static> {
     Slots::new(12, 3, [Held::new("alpha", 4, style), Held::new("their-app", 2, style), Held::new("beta", 1, style)])
 }
@@ -397,4 +441,37 @@ fn nothing_and_not_known_are_said_alike_by_all() {
 #[test]
 fn one_line_of_a_chart_marks_what_is_beyond_full_without_colour() {
     shows(&Chart::new([Some(3.0), Some(30.0)]).full(12.0, NONE), (2, 1), &["▂▲"]);
+}
+
+#[test]
+fn a_chart_is_full_from_its_first_step_and_shows_each_as_wide_as_the_others() {
+    let columns = |width, count| Chart::columns(width, count).collect::<Vec<_>>();
+    assert_eq!(columns(6, 2), [0, 0, 0, 1, 1, 1]);
+    assert_eq!((columns(3, 0), columns(0, 3), columns(3, 90)), (vec![], vec![], vec![0, 1, 2]));
+    for (width, count) in (1..90).flat_map(|width| (1..=usize::from(width)).map(move |count| (width, count))) {
+        let columns = columns(width, count);
+        assert!(columns.is_sorted() && columns[0] == 0 && *columns.last().unwrap() == count - 1, "{width} {count}");
+        let wide = |step| columns.iter().filter(|&&is| is == step).count();
+        assert!((0..count).all(|step| wide(step).abs_diff(wide(0)) <= 1), "{width} {count}: {columns:?}");
+    }
+
+    let chart = |count: u32| Chart::new((1..=count).map(|nth| Some(f64::from(nth)))).fill().ends("a", "z");
+    shows(&chart(1), (10, 2), &["██████████", "a        z"]);
+    shows(&chart(3), (11, 4), &["3       ███", "     ██████", "  █████████", "  a       z"]);
+    assert_eq!(
+        drawn(&chart(40), 10, 1).text(),
+        drawn(&Chart::new((31..=40).map(|nth| Some(f64::from(nth)))), 10, 1).text()
+    );
+}
+
+#[test]
+fn a_scale_that_follows_grows_in_wide_steps() {
+    let tops = [0.0, 2.0, 2.1, 4.0, 4.1, 7.0, 9.0, 13.0, 90.0].map(Chart::top);
+    assert_eq!(tops, [2, 2, 3, 4, 6, 8, 12, 16, 96]);
+    let load = |peak: f64| Chart::new([Some(12.0), Some(peak)]).full(12.0, RED);
+    let top = |chart: Chart| drawn(&chart, 20, 6).text().split_whitespace().next().unwrap().to_string();
+    assert_eq!([30.0, 48.0, 49.0, 900.0].map(|peak| top(load(peak).follow())), ["36", "48", "72", "1152"]);
+    assert_eq!(top(load(900.0)), "48");
+    let far = ["1152               ▁", "                   █", "                   █", "  12 ▁▁▁▁▁▁▁▁▁▁▁▁▁▂█"];
+    shows(&load(900.0).follow(), (20, 4), &far);
 }

@@ -74,6 +74,13 @@ impl Gallery {
                 Meter::new("Disk", "0.2 of 60 GB", 0.003),
             ]
         };
+        let machine =
+            [("CPU", "7%", 0.07), ("Memory", "21/36 GB", 0.58), ("GPU", "3%", 0.03), ("Disk", "9 GB free", 0.9)];
+        let container = [("CPU", "100%", 1.0), ("Memory", "4.3/8 GB", 0.54), ("Disk", "212 GB free", 0.1)];
+        let shared = |all: &[(&'static str, &'static str, f64)]| {
+            let widths = [("CPU", 4), ("Memory", 8), ("GPU", 4), ("Disk", 11)];
+            Meters::new(all.iter().map(|(name, said, share)| Meter::new(*name, *said, *share))).widths(widths)
+        };
         vec![
             shown!(self, '2', "A container", Meters::new(all())),
             shown!(self, '2', "The same, one under the other", Meters::new(all()).stand(Stand::Stacked)),
@@ -81,6 +88,8 @@ impl Gallery {
                 Meters::new([Meter::new("CPU", "idle", 0.0), Meter::new("GPU", "not known", None)])
             }),
             shown!(self, '2', "An allowance", Meters::new([Meter::new("Used", "$4.20 of $15", 0.28)])),
+            shown!(self, '2', "A machine, in the columns of the next one", shared(&machine)),
+            shown!(self, '2', "Its container, which has no GPU", shared(&container)),
         ]
     }
 
@@ -103,9 +112,12 @@ impl Gallery {
         let runs = [Some(0.0), Some(41.0), Some(63.0), Some(18.0)];
         let days = Chart::new([None; 26].into_iter().chain(runs)).spread().ends("25 Nov", "today");
         let failed = [None; 27].into_iter().chain([Some(3.0), Some(21.0), None]);
+        let opened = Chart::new([5.0, 14.0, 70.0, 31.0, 9.0].map(Some)).full(12.0, self.colour(Color::Yellow));
+        let opened = opened.fill().follow().ends("Load 9.0   full at 12", "last 50s");
         vec![
             shown!(self, '4', "Load, each 10 s", load),
             shown!(self, '4', "Runs a day, and the failed of them", days.part(failed, self.colour(Color::Red))),
+            shown!(self, '4', "Load since a moment ago, on a scale that follows its peak", opened),
         ]
     }
 
