@@ -13,7 +13,7 @@ default an app may restyle, redraw or leave out; the app keeps its own loop.
 - Also: `status`, `natural` (natural sort), `paths` (the pasteboard path codec), `theme`.
 
 ```toml
-tui-story = { git = "https://github.com/mariusrud/tui-story", tag = "v0.1.4" }
+tui-story = { git = "https://github.com/mariusrud/tui-story", tag = "v0.1.5" }
 ```
 
 The tests in `tests/` are the specification.
