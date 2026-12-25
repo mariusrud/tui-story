@@ -132,7 +132,41 @@ fn sets_with_the_same_widths_stand_in_the_same_columns_and_nothing_moves() {
     assert_eq!(places(&long, 96, 1), places(&short, 96, 1));
 
     let other = Meters::new([Meter::new("Fan", "3%", 0.5), Meter::new("CPU", "3%", 0.5)]).widths(WIDTHS);
-    shows(&other, (40, 2), &["Fan 3%              CPU 3%", "▪▪▪▪▪▫▫▫▫▫          ▪▪▪▪▪▫▫▫▫▫"]);
+    shows(
+        &other,
+        (79, 2),
+        &["Fan 3%                                 CPU 3%", "▪▪▪▪▪▫▫▫▫▫                             ▪▪▪▪▪▫▫▫▫▫"],
+    );
+}
+
+#[test]
+fn a_set_that_lacks_a_meter_stands_as_the_others_do() {
+    let widths = [("CPU", 4), ("Memory", 8), ("Disk", 11)];
+    let cpu_and_memory = || [Meter::new("CPU", "7%", 0.5), Meter::new("Memory", "4/8 GB", 0.5)];
+    for stand in [Stand::ByRoom, Stand::Stacked] {
+        let of = |all: Vec<Meter<'static>>| Meters::new(all).stand(stand).widths(widths);
+        let all = of(cpu_and_memory().into_iter().chain([Meter::new("Disk", "9 GB free", 0.5)]).collect());
+        let some = of(cpu_and_memory().into());
+        for width in 20..90 {
+            let first_bar = |set: &Meters| {
+                let text = drawn(set, width, set.height(width)).text();
+                text.lines().enumerate().find_map(|(y, line)| Some((y, line[..line.find('▪')?].chars().count())))
+            };
+            assert_eq!(first_bar(&some), first_bar(&all), "{width} {stand:?}");
+        }
+    }
+}
+
+#[test]
+fn an_amount_wider_than_stated_takes_the_free_room_and_moves_nothing() {
+    let set = |cpu: &'static str| {
+        let all = [Meter::new("CPU", cpu, 0.5), Meter::new("Disk", "9 GB free", 0.5)];
+        Meters::new(all).widths([("CPU", 4), ("Disk", 9)])
+    };
+    let bars = "▪▪▪▪▪▫▫▫▫▫          ▪▪▪▪▪▫▫▫▫▫";
+    shows(&set("7%"), (40, 2), &["CPU 7%              Disk 9 GB free", bars]);
+    shows(&set("1.8 of 40 cores"), (40, 2), &["CPU 1.8 of 40 cores Disk 9 GB free", bars]);
+    shows(&set("1.8 of 40 of them"), (40, 2), &["CPU 1.8 of 40 of t… Disk 9 GB free", bars]);
 }
 
 fn workers(style: Style) -> Slots<'static> {

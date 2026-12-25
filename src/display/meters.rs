@@ -65,9 +65,11 @@ impl<'a> Meters<'a> {
     }
 
     /// The most cells that the amount of each meter takes, by the meter's name ("not known" counts too), so that nothing
-    /// moves while the amounts change. Several sets with the same widths, one under the other, stand in the same columns,
-    /// also where one of them lacks some of the meters: all in one line where that has room, evenly or as near to each other
-    /// as it takes. For that each set has its meters in the order of the widths, and none that they don't name.
+    /// moves while the amounts change. Several sets with the same widths, one under the other, stand in the same form with
+    /// their bars in line, also where one of them lacks some of the meters: in one row where that has room, each meter in a
+    /// column of its own, evenly or as near to each other as it takes. For that each set has its meters in the order of the
+    /// widths, and none that they don't name. In that row an amount that is wider after all takes the room that is free up to
+    /// the next column, and is cut where that isn't enough. Where a low place leaves one line, each set fills it by itself.
     pub fn widths(mut self, widths: impl IntoIterator<Item = (impl Into<Cow<'a, str>>, u16)>) -> Self {
         self.widths = widths.into_iter().map(|(name, most)| (name.into(), most.min(MOST as u16))).collect();
         for one in &mut self.all {
@@ -97,9 +99,9 @@ impl<'a> Meters<'a> {
 
     /// The first form that fits, of those that share the width out evenly.
     fn form(&self, width: u16, height: u16) -> Form {
-        let count = self.all.len() as u16;
+        let count = if self.all.is_empty() { 0 } else { self.all.len().max(self.widths.len()) as u16 };
         let even = || (1..=count).filter(|each| count.is_multiple_of(*each));
-        let words = self.all.iter().map(Meter::words).max().unwrap_or(0);
+        let words = self.all.iter().map(Meter::words).chain(self.stated()).max().unwrap_or(0);
         let (_, _, bar) = self.columns();
         let under = even().rev().filter(|each| (*each > 1 || count == 1) && width / each >= (words + 2).max(BAR + 2));
         let beside = even().filter(|each| *each == 1 || width / each >= bar + LEAST_BAR + APART).map(Form::Beside);
@@ -117,24 +119,31 @@ impl<'a> Meters<'a> {
 
     /// Where the amounts begin, how wide they are, and where the bars beside them begin.
     fn columns(&self) -> (u16, u16, u16) {
-        let name = self.all.iter().map(|one| cells(&one.name)).max().unwrap_or(0).max(6) + 1;
-        let said = self.all.iter().map(Meter::said_cells).max().unwrap_or(0);
+        let all = self.all.iter().map(|one| (cells(&one.name), one.said_cells()));
+        let all = all.chain(self.widths.iter().map(|(name, most)| (cells(name), *most)));
+        let (name, said) = all.fold((6, 0), |(name, said), one| (one.0.max(name), one.1.max(said)));
+        let name = name + 1;
         (name, said, name + said + 2)
     }
 
-    /// Where each meter begins and how wide it is, in the one line that all sets with the same widths share. None where that
+    /// The cells of each name with its amount at its widest.
+    fn stated(&self) -> impl Iterator<Item = u16> {
+        self.widths.iter().map(|(name, most)| sum([cells(name), 1, *most]))
+    }
+
+    /// Where each meter begins and how much room it has, in the one line that all sets with the same widths share. None where that
     /// has no room, or a meter no place in it.
     fn shared(&self, width: u16) -> Option<Vec<(u16, u16)>> {
-        let wide = |(name, most): &(Cow<str>, u16)| sum([cells(name), 1, *most]).max(BAR);
-        let gaps = (self.widths.len() as u16).checked_sub(1).filter(|gaps| *gaps > 0 && !self.all.is_empty())?;
+        let widths: Vec<u16> = self.stated().map(|wide| wide.max(BAR)).collect();
+        let gaps = (widths.len() as u16).checked_sub(1).filter(|gaps| *gaps > 0 && !self.all.is_empty())?;
         // One cell apart will do, as only amounts at their widest come that near to the next.
-        let apart = Some(width.checked_sub(sum(self.widths.iter().map(wide)))? / gaps).filter(|apart| *apart > 0)?;
-        let even = Some(width / (gaps + 1)).filter(|even| self.widths.iter().all(|one| wide(one) + 2 <= *even));
+        let apart = Some(width.checked_sub(sum(widths.iter().copied()))? / gaps).filter(|apart| *apart > 0)?;
+        let even = Some(width / (gaps + 1)).filter(|even| widths.iter().all(|wide| wide + 2 <= *even));
         let mut next = 0_u16;
-        let mut columns = self.widths.iter().map(|one| {
+        let mut columns = self.widths.iter().zip(widths).enumerate().map(|(nth, ((name, _), wide))| {
             let x = next;
-            next = x.saturating_add(even.unwrap_or(wide(one) + apart));
-            (&one.0, x, wide(one))
+            next = x.saturating_add(even.unwrap_or(wide + apart));
+            (name, x, if nth == usize::from(gaps) { width - x } else { next - x - 1 })
         });
         let places = self.all.iter().map(|one| columns.find(|(name, ..)| **name == one.name));
         places.map(|place| place.map(|(_, x, wide)| (x, wide))).collect()
