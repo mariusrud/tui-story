@@ -69,7 +69,8 @@ impl<'a> Meters<'a> {
     /// their bars in line, also where one of them lacks some of the meters: in one row where that has room, each meter in a
     /// column of its own, evenly or as near to each other as it takes. For that each set has its meters in the order of the
     /// widths, and none that they don't name. In that row an amount that is wider after all takes the room that is free up to
-    /// the next column, and is cut where that isn't enough. Where a low place leaves one line, each set fills it by itself.
+    /// the next column, and is cut where that isn't enough. Where a low place leaves one line, or side by side a narrow one,
+    /// each set fills it by itself.
     pub fn widths(mut self, widths: impl IntoIterator<Item = (impl Into<Cow<'a, str>>, u16)>) -> Self {
         self.widths = widths.into_iter().map(|(name, most)| (name.into(), most.min(MOST as u16))).collect();
         for one in &mut self.all {
