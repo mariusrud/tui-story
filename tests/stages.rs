@@ -9,6 +9,7 @@ use tui_story::ratatui::{buffer::Buffer, widgets::Widget};
 use tui_story::testing::{Screen, screen};
 
 const RED: Style = Style::new().fg(Color::Red);
+const NAMELESS: [(&str, &str); 0] = [];
 const TICKET: [(&str, &str); 6] = [
     ("Build", "Build"),
     ("Check", "Check"),
@@ -209,13 +210,144 @@ fn the_cells_of_a_block_can_be_asked_for() {
 }
 
 #[test]
-fn no_figure_is_shown_in_part() {
-    let steps = [done("10h05m"), done("1h 30m"), Here];
-    let all = Stages::new(TICKET, vec![Thing::new("alpha", "waits for review since 1500 minutes", steps)]);
-    let text = drawn(&all, 37, 5).text();
-    assert!(text.lines().nth(3).unwrap().starts_with("…     1h…   ▀▀▀▀▀"), "{text}");
-    let text = drawn(&all, 27, 5).text();
-    assert!(text.contains("since…") && !text.contains("since 1"), "{text}");
+fn an_amount_is_whole_or_gives_way_whole() {
+    let lower = |took: &str| {
+        let all = Stages::new(TICKET, vec![Thing::new("alpha", "", [done(took), Here])]);
+        drawn(&all, 37, 5).text().lines().nth(3).unwrap().split('▀').next().unwrap().trim_end().to_string()
+    };
+    assert_eq!(["10h05m", "1h 30m", "1 250 ms", "2 h 5 m", "a while"].map(lower), ["…", "…", "…", "…", "a wh…"]);
+    let said = |said: &str| {
+        let all = Stages::new(TICKET, vec![Thing::new("alpha", said, [Here])]);
+        drawn(&all, 20, 5).text().lines().nth(4).unwrap().trim_end().to_string()
+    };
+    assert_eq!(said("waits for this 1h 30m"), "waits for this…");
+    assert_eq!(said("waits since 1500 minutes"), "waits since…");
+    assert_eq!(said("waits for 1h 5m · model-5"), "waits for 1h 5m · m…");
+    assert_eq!(said("for 23h · model-five-5"), "for 23h · model-fiv…");
+}
+
+#[test]
+fn what_failed_or_waits_gives_way_last_and_what_goes_is_counted() {
+    let steps = || [done("8s"), Unknown, Failed, done("2s"), Here];
+    let two = Stages::new(TICKET, vec![Thing::new("alpha", "", steps()), Thing::new("beta", "", steps())]);
+    shows(&two, (9, 2), &["al… ▯✕━+5", "be… ▯✕━+5"]);
+    assert_eq!(drawn(&two, 9, 12).text().matches('✕').count(), 2);
+    for steps in [[Here, Stopped, Failed], [Failed, Stopped, Here]] {
+        let odd = Stages::new(TICKET, vec![Thing::new("a", "", steps.clone())]);
+        assert!(drawn(&odd, 11, 5).text().contains('✕'), "{steps:?}");
+    }
+    let late = Thing::new("b", "", [Here]).alarm(RED);
+    let alarmed = Stages::new(TICKET, vec![Thing::new("a", "", [Ahead, Ahead, Here]), late]);
+    assert!(drawn(&alarmed, 9, 2).text().contains('!'));
+    for (width, height) in (2..36).flat_map(|width| [1, 2, 3, 5, 9, 12].map(|height| (width, height))) {
+        let text = drawn(&two, width, height).text();
+        assert!(text.contains('+') || text.contains("more"), "{width}x{height}\n{text}");
+    }
+}
+
+#[test]
+fn every_state_differs_from_every_other_at_every_size() {
+    let states = || [Ahead, done("1m"), Here, Stopped, Skipped, Failed, Unknown];
+    for (width, height) in (8..90).flat_map(|width| [1, 2, 5].map(|height| (width, height))) {
+        for is_alarmed in [false, true] {
+            let look = |step: Step<'static>| {
+                let thing = Thing::new("a", "", [step]);
+                let thing = if is_alarmed { thing.alarm(Style::new()) } else { thing };
+                drawn(&Stages::new([("On", "On")], vec![thing]).tones(Tones::plain()), width, height).text()
+            };
+            let mut looks = states().map(look).to_vec();
+            looks.sort();
+            looks.dedup();
+            assert_eq!(looks.len(), 7, "{width}x{height} {is_alarmed} {looks:#?}");
+        }
+    }
+    for height in [2, 3] {
+        let look = |before: Step<'static>, after: Step<'static>| {
+            let thing = Thing::new("a", "", [before, Here, after]);
+            drawn(&Stages::new(TICKET, vec![thing]), 60, height).text()
+        };
+        for other in [done("1m"), Skipped, Unknown] {
+            assert_ne!(look(Ahead, Ahead), look(other.clone(), Ahead), "{other:?} before");
+            assert_ne!(look(Ahead, Ahead), look(Ahead, other.clone()), "{other:?} after");
+        }
+    }
+}
+
+#[test]
+fn a_step_ahead_breaks_the_line_and_one_line_shows_what_was_over() {
+    let all = Stages::new(TICKET, vec![Thing::new("alpha", "", [done("2m"), Ahead, Here, done("5m")])]);
+    shows(
+        &all,
+        (37, 5),
+        &["Build Check Rev.  Mend  Land  Used", "alpha", "━━━━━━·     █████ ·     ·     ·", "2m          ▀▀▀▀▀ 5m", ""],
+    );
+    shows(&all, (61, 1), &["alpha                ━━━━━━·     █████ ━     ·     ·"]);
+}
+
+/// The rows of the display it was made from, as they stood there.
+#[test]
+fn it_looks_as_the_flow_it_was_made_from() {
+    let all = Stages::new(
+        TICKET,
+        vec![
+            Thing::new(
+                "Alpha's own runs wait in a queue of others",
+                "waits for the owner 23h · opus-5-6 · 9k",
+                [Stopped],
+            )
+            .alarm(RED),
+            Thing::new("The first tile", "19m · opus-5-6 · 132k", [done("42m"), Skipped, done("7m"), Here]),
+            Thing::new(
+                "Pages, and switching between all of them",
+                "not in use yet 5m · sonnet-5-6 · 51k",
+                [done("23m"), Skipped, Skipped, Skipped, Stopped],
+            ),
+            Thing::new("More than one way to see it", "13m · opus-5-6 · 73k", [Here]),
+        ],
+    );
+    let wide = [
+        "                            Build    Check    Review   Mend     Landed   In use",
+        "Alpha's own runs wait in a… ▛▀!▀▜    ·        ·        ·        ·        ·",
+        "waits for the owner 23h · … ▀▀▀▀▀",
+        "",
+        "The first tile              ━━━━━━━━━━━━━━━━━━━━━━━━━━━█████    ·        ·",
+        "19m · opus-5-6 · 132k       42m               7m       ▀▀▀▀▀",
+        "",
+        "Pages, and switching betwe… ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━▛▀▀▀▜    ·",
+        "not in use yet 5m · sonnet… 23m                                 ▀▀▀▀▀",
+        "",
+        "More than one way to see it █████    ·        ·        ·        ·        ·",
+        "13m · opus-5-6 · 73k        ▀▀▀▀▀",
+    ];
+    shows(&all, (82, 12), &wide);
+    let narrow = [
+        "Build Check Rev.  Mend  Land  Used",
+        "Alpha's own runs wait in a queue of …",
+        "▛▀!▀▜ ·     ·     ·     ·     ·",
+        "▀▀▀▀▀",
+        "waits for the owner 23h · opus-5-6 ·…",
+        "",
+        "The first tile",
+        "━━━━━━━━━━━━━━━━━━█████ ·     ·",
+        "42m         7m    ▀▀▀▀▀",
+        "19m · opus-5-6 · 132k",
+        "",
+        "Pages, and switching between all of …",
+        "━━━━━━━━━━━━━━━━━━━━━━━━▛▀▀▀▜ ·",
+        "23m                     ▀▀▀▀▀",
+        "not in use yet 5m · sonnet-5-6 · 51k",
+        "",
+        "More than one way to see it",
+        "█████ ·     ·     ·     ·     ·",
+        "▀▀▀▀▀",
+        "13m · opus-5-6 · 73k",
+    ];
+    shows(&all, (37, 20), &narrow);
+    let cells = drawn(&all, 82, 12);
+    let colour = |needle| cells.fg_of(needle).unwrap();
+    assert_eq!(["▛▀!", "waits"].map(colour), [Color::Red; 2]);
+    assert_eq!(["Build", "━", "·  ", "42m", "19m", "▛▀▀"].map(colour), [Color::DarkGray; 6]);
+    assert_eq!(["Alpha", "███"].map(colour), [Color::Reset; 2]);
 }
 
 #[test]
@@ -226,6 +358,8 @@ fn nothing_and_not_known_are_words() {
     shows(&none, (9, 1), &["none"]);
     shows(&unknown, (9, 1), &["not known"]);
     shows(&unknown, (2, 1), &["?"]);
+    let owned = Stages::new([(String::from("Go"), String::from("Go"))], vec![Thing::new("a", "", [Here])]);
+    shows(&owned, (9, 2), &["    Go", "a   ████"]);
 }
 
 #[test]
@@ -237,8 +371,8 @@ fn odd_places_names_and_counts_are_no_trouble() {
     let many = || vec![thing(0), thing(3), thing(40), blocks(Here), blocks(Failed), blocks(Unknown), blocks(Skipped)];
     let displays = [
         Stages::new(names, many()),
-        Stages::new([], many()),
-        Stages::new([], vec![thing(0)]),
+        Stages::new(NAMELESS, many()),
+        Stages::new(NAMELESS, vec![thing(0)]),
         Stages::new(TICKET, vec![blocks(Stopped); 300]),
         tickets(),
     ];
@@ -260,5 +394,5 @@ fn odd_places_names_and_counts_are_no_trouble() {
             assert!(display.height(width) > 0);
         }
     }
-    assert_eq!(Stages::new([], vec![Thing::new("alpha", "", []); 70_000]).height(80), u16::MAX);
+    assert_eq!(Stages::new(NAMELESS, vec![Thing::new("alpha", "", []); 70_000]).height(80), u16::MAX);
 }

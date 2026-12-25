@@ -11,13 +11,13 @@ use tui_story::theme::Theme;
 
 const KEYS: [(char, &str); 8] = [
     ('a', "all"),
-    ('1', "number"),
-    ('2', "meters"),
-    ('3', "slots"),
+    ('1', "num"),
+    ('2', "bar"),
+    ('3', "slot"),
     ('4', "chart"),
-    ('5', "parts"),
-    ('6', "rows"),
-    ('7', "stages"),
+    ('5', "part"),
+    ('6', "row"),
+    ('7', "stage"),
 ];
 
 type Draw = Box<dyn Fn(&mut Frame, Rect)>;
@@ -257,9 +257,9 @@ impl Gallery {
         }
         let keys = KEYS.iter().flat_map(|(key, what)| {
             let style = if *key == self.page { Modifier::BOLD | Modifier::UNDERLINED } else { Modifier::BOLD };
-            [Span::styled(key.to_string(), style), Span::raw(format!(" {what}  "))]
+            [Span::styled(key.to_string(), style), Span::raw(format!(" {what} "))]
         });
-        let more = [Span::styled("c", Modifier::BOLD), Span::raw(" colour")];
+        let more = [Span::styled("c", Modifier::BOLD), Span::raw(" hue")];
         let keys = Line::from_iter(keys.chain(more));
         f.render_widget(keys, Rect::new(area.x, bottom, area.width, 1).intersection(area));
     }
