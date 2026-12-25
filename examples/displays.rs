@@ -9,8 +9,16 @@ use tui_story::ratatui::style::{Color, Modifier, Style};
 use tui_story::ratatui::text::{Line, Span};
 use tui_story::theme::Theme;
 
-const KEYS: [(char, &str); 7] =
-    [('a', "all"), ('1', "number"), ('2', "meters"), ('3', "slots"), ('4', "chart"), ('5', "parts"), ('6', "rows")];
+const KEYS: [(char, &str); 8] = [
+    ('a', "all"),
+    ('1', "number"),
+    ('2', "meters"),
+    ('3', "slots"),
+    ('4', "chart"),
+    ('5', "parts"),
+    ('6', "rows"),
+    ('7', "stages"),
+];
 
 type Draw = Box<dyn Fn(&mut Frame, Rect)>;
 
@@ -180,12 +188,50 @@ impl Gallery {
         ]
     }
 
+    fn stages(&self) -> Vec<Shown> {
+        use Step::{Ahead, Failed, Here, Skipped, Stopped, Unknown};
+        let [slow, bad] = [Color::Yellow, Color::Red].map(|colour| self.colour(colour));
+        let done = Step::done;
+        let ticket = [
+            ("Build", "Build"),
+            ("Check", "Check"),
+            ("Review", "Rev."),
+            ("Mend", "Mend"),
+            ("Landed", "Land"),
+            ("In use", "Used"),
+        ];
+        let tickets = vec![
+            Thing::new("Print the bill", "waits for the owner 23h · 12k", [Stopped]).alarm(slow),
+            Thing::new("Pay by card", "19m · 132k", [done("42m"), Skipped, done("7m"), Here]),
+            Thing::new("Search by name", "1m · 88k", [done("40m"), done("9m"), Here, done("12m")]),
+            Thing::new("Open the doors", "not in use yet 5m", [done("12m"), Skipped, done("5m"), done("17m"), Stopped]),
+        ];
+        let release = [("Check", "Check"), ("Go", "Go"), ("Out", "Out"), ("Confirmed", "Conf.")];
+        let releases = vec![
+            Thing::new("alpha 1.4.2", "confirmed", [done("6m"), done("2h10m"), done("40s"), done("9m")]),
+            Thing::new("beta 0.9.0", "waits for a go 3h", [done("4m"), Stopped]),
+            Thing::new("harbor 2.0.1", "goes out 20s", [done("5m"), Skipped, Here]),
+        ];
+        let run = [("Queued", "Wait"), ("Set-up", "Set"), ("Tests", "Tests"), ("Done", "Done")];
+        let runs = vec![
+            Thing::new("lantern · fix-login", "failed after 3m", [done("12s"), done("40s"), Failed, Ahead]).alarm(bad),
+            Thing::new("lantern · main", "1m of tests", [done("9s"), Step::Done(None), Here]),
+            Thing::new("workshop · main", "doesn't answer", [done("8s"), Unknown, Unknown, Unknown]),
+        ];
+        vec![
+            shown!(self, '7', "Tickets", Stages::new(ticket, tickets)),
+            shown!(self, '7', "Releases", Stages::new(release, releases)),
+            shown!(self, '7', "Runs", Stages::new(run, runs)),
+        ]
+    }
+
     fn draw(&mut self, f: &mut Frame) {
         let area = f.area();
         // Two beside each other where a window is wide and low.
         let columns = if area.width >= 120 { 2 } else { 1 };
         self.width = (area.width / columns).saturating_sub(4);
-        let all = [self.numbers(), self.meters(), self.slots(), self.charts(), self.parts(), self.rows()];
+        let all =
+            [self.numbers(), self.meters(), self.slots(), self.charts(), self.parts(), self.rows(), self.stages()];
         let is_all = self.page == 'a';
         let all = all.into_iter().flat_map(|page| page.into_iter().take(if is_all { 2 } else { usize::MAX }));
         let shown: Vec<Shown> = all.filter(|one| is_all || one.page == self.page).collect();

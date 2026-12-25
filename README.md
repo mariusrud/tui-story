@@ -8,8 +8,8 @@ default an app may restyle, redraw or leave out; the app keeps its own loop.
 - `field`: one text field that edits like a Mac field (Option by word, Cmd by line, selection, paste).
 - `keys` and `contract`: an app's action table and the shared keymap, with a test that enforces it.
 - Optional features: `keybar`, `help`, `menu` (the Enter menu), `dialog`, `list`, `displays`; `testing` is the test harness.
-- `displays`: a number, meters, slots, a chart, the parts of a whole and rows, each drawn from data and styles in the form
-  that fits its room. `cargo run --example displays` shows them.
+- `displays`: a number, meters, slots, a chart, the parts of a whole, rows and stages, each drawn from data and styles
+  in the form that fits its room. `cargo run --example displays` shows them.
 - Also: `status`, `natural` (natural sort), `paths` (the pasteboard path codec), `theme`.
 
 ```toml

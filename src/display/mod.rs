@@ -8,6 +8,7 @@
 //! | [`Chart`] | an amount for each step of time |
 //! | [`Parts`] | a whole and its parts |
 //! | [`Rows`] | rows of properties, in columns that give way |
+//! | [`Stages`] | things that each move through steps |
 //!
 //! What holds for all of them:
 //!
@@ -25,6 +26,7 @@ mod number;
 mod parts;
 mod rows;
 mod slots;
+mod stages;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -38,6 +40,7 @@ pub use number::Number;
 pub use parts::{Part, Parts};
 pub use rows::{Cell, Column, Kind, Rows};
 pub use slots::{Held, Slots};
+pub use stages::{Stages, Step, Thing};
 
 const UNKNOWN: &str = "not known";
 const NONE: &str = "none";
@@ -138,7 +141,7 @@ fn cut(text: &str, width: u16) -> String {
     out
 }
 
-/// As [`cut`], without a word that has a digit in it and isn't whole.
+/// As [`cut`], without a word that isn't whole and still shows a digit.
 fn cut_figure(text: &str, width: u16) -> String {
     let short = cut(text, width);
     let Some(kept) = short.strip_suffix('…').filter(|_| short != text) else { return short };
@@ -146,7 +149,7 @@ fn cut_figure(text: &str, width: u16) -> String {
     let rest = text.char_indices().nth(kept[..from].chars().count()).map_or("", |(at, _)| &text[at..]);
     let whole = rest.split(' ').next().unwrap_or("");
     let is_whole = cells(whole) <= cells(&kept[from..]);
-    if is_whole || !whole.contains(|c: char| c.is_ascii_digit()) {
+    if is_whole || !kept[from..].contains(|c: char| c.is_ascii_digit()) {
         return short;
     }
     format!("{}…", kept[..from].trim_end())
